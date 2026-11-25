@@ -424,5 +424,5 @@ func emitOSC52(text string) {
 	if os.Getenv("TMUX") != "" {
 		osc = fmt.Sprintf("\x1bPtmux;\x1b\x1b]52;c;%s\x07\x1b\\", b64)
 	}
-	_, _ = os.Stderr.WriteString(osc)
+	writeTerminalSequence(osc)
 }

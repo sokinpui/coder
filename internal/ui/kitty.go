@@ -25,6 +25,9 @@ const (
 	placeholderRune  = "\U0010EEEE"
 	maxPreviewPixels = 800
 	maxPreviewBytes  = 512 * 1024
+	minKittyImageID  = 16
+	maxKittyImageID  = 255
+	kittyIDCount     = maxKittyImageID - minKittyImageID + 1
 )
 
 var kittyDiacritics = []rune{
@@ -98,7 +101,17 @@ var (
 	imgCache           = make(map[string]*cachedImage)
 	placementMu        sync.Mutex
 	uploadedPlacements = make(map[int]string)
+	termWriteMu        sync.Mutex
 )
+
+func writeTerminalSequence(seq string) {
+	if seq == "" {
+		return
+	}
+	termWriteMu.Lock()
+	_, _ = os.Stdout.WriteString(seq)
+	termWriteMu.Unlock()
+}
 
 func ImageMessageCacheKey(msg types.Message) string {
 	if msg.Content != "" {
@@ -290,20 +303,7 @@ func PreprocessKittyImage(data []byte, cacheKey string, viewportWidth int) {
 	if len(data) == 0 {
 		return
 	}
-	img, err := getOrProcessImage(data, cacheKey)
-	if err != nil {
-		return
-	}
-
-	cols, rows := kittyCellDimensions(img, viewportWidth)
-	placementKey := fmt.Sprintf("%s:%d:%d", img.cacheKey, cols, rows)
-
-	placementMu.Lock()
-	if uploadedPlacements[img.imageID] != placementKey {
-		transmitKittyPlacement(img.imageID, img.pngData, cols, rows)
-		uploadedPlacements[img.imageID] = placementKey
-	}
-	placementMu.Unlock()
+	_, _ = getOrProcessImage(data, cacheKey)
 }
 
 func RenderKittyImageData(data []byte, title string, viewportWidth int, cacheKey ...string) (string, bool) {
@@ -335,15 +335,20 @@ func getOrProcessImage(data []byte, cacheKey ...string) (*cachedImage, error) {
 		return nil, err
 	}
 
+	imgCacheMu.Lock()
+	if cached, ok := imgCache[key]; ok && !cached.failed {
+		imgCacheMu.Unlock()
+		return cached, nil
+	}
+
 	img := &cachedImage{
 		cacheKey: key,
 		pngData:  pngData,
 		width:    width,
 		height:   height,
-		imageID:  computeImageID(pngData),
+		imageID:  allocateImageIDLocked(pngData),
 	}
 
-	imgCacheMu.Lock()
 	imgCache[key] = img
 	imgCacheMu.Unlock()
 	return img, nil
@@ -394,6 +399,7 @@ func transmitKittyPlacement(imageID int, pngData []byte, cols, rows int) {
 	payload := base64.StdEncoding.EncodeToString(pngData)
 	const chunkSize = 4096
 	total := len(payload)
+	var out strings.Builder
 
 	for offset := 0; offset < total; offset += chunkSize {
 		end := min(offset+chunkSize, total)
@@ -409,8 +415,9 @@ func transmitKittyPlacement(imageID int, pngData []byte, cols, rows int) {
 		} else {
 			seq = fmt.Sprintf("\x1b_Gm=%d,q=2;%s\x1b\\", more, chunk)
 		}
-		_, _ = os.Stderr.WriteString(wrapTmux(seq))
+		out.WriteString(wrapTmux(seq))
 	}
+	writeTerminalSequence(out.String())
 }
 
 func renderPlaceholderRow(imageID, r, cols int) string {
@@ -425,13 +432,31 @@ func renderPlaceholderRow(imageID, r, cols int) string {
 	return sb.String()
 }
 
-func computeImageID(data []byte) int {
+func fnvHash(data []byte) uint32 {
 	var h uint32 = 2166136261
 	for _, b := range data {
 		h ^= uint32(b)
 		h *= 16777619
 	}
-	return int((h % 240) + 1)
+	return h
+}
+
+func allocateImageIDLocked(data []byte) int {
+	used := make(map[int]struct{}, len(imgCache))
+	for _, cached := range imgCache {
+		if cached != nil && !cached.failed && cached.imageID > 0 {
+			used[cached.imageID] = struct{}{}
+		}
+	}
+
+	base := int(fnvHash(data) % kittyIDCount)
+	for offset := range kittyIDCount {
+		candidate := minKittyImageID + ((base + offset) % kittyIDCount)
+		if _, exists := used[candidate]; !exists {
+			return candidate
+		}
+	}
+	return minKittyImageID + base
 }
 
 func calculateCellDimensions(imgWidth, imgHeight, maxCols, maxRows int) (int, int) {
@@ -735,5 +760,5 @@ func ClearKittyGraphics() {
 	placementMu.Unlock()
 
 	seq := wrapTmux("\x1b_Ga=d,d=A\x1b\\")
-	_, _ = os.Stdout.WriteString(seq)
+	writeTerminalSequence(seq)
 }

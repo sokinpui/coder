@@ -471,6 +471,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.Chat.LastInteractionFailed = false
 		m.Chat.TextArea.Reset()
 		m.Chat.TextArea.SetHeight(1)
+		m = m.updateLayout()
 		m.Chat.Viewport.SetContent(m.renderConversation())
 		m.Chat.Viewport.GotoBottom()
 		var cmds []tea.Cmd
@@ -512,6 +513,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.Chat.LastInteractionFailed = false
 		m.Chat.TextArea.Reset()
 		m.Chat.TextArea.SetHeight(1)
+		m = m.updateLayout()
 		if ctxCtrl, ok := m.Session.(engine.ContextController); ok {
 			_ = ctxCtrl.LoadContext()
 		}
@@ -730,8 +732,8 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		widthChanged := m.Width != msg.Width
 		m.Height = msg.Height
 		m.Width = msg.Width
-		m.Chat.TextArea.SetWidth(msg.Width - TextAreaContainerStyle.GetHorizontalFrameSize())
-		m.Chat.Viewport.Width = msg.Width
+		m.Chat.TextArea.SetWidth(max(1, msg.Width-TextAreaContainerStyle.GetHorizontalFrameSize()))
+		m.Chat.Viewport.Width = max(1, msg.Width)
 		m = m.updateLayout()
 		m.Chat.TextArea.CursorEnd()
 

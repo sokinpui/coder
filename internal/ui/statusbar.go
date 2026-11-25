@@ -18,6 +18,10 @@ func (m Model) StatusView() string {
 	} else {
 		title = m.Session.GetTitle()
 	}
+	title = strings.Join(strings.Fields(title), " ")
+	if m.Chat.AnimatingTitle && title == "" {
+		title = " "
+	}
 	titlePart := StatusBarTitleStyle.MaxWidth(m.Width).Render(title)
 
 	if m.Chat.CtrlCPressed && m.State == stateIdle {

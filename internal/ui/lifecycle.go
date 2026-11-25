@@ -93,7 +93,7 @@ func (m Model) updateLayout() Model {
 	oldHeight := m.Chat.TextArea.Height()
 	wasAtBottom := m.Chat.Viewport.AtBottom() || m.Chat.AutoScroll
 
-	maxHeight := m.Height / 4
+	maxHeight := max(1, m.Height/4)
 	visibleLines := getVisibleLines(m.Chat.TextArea, m.Chat.TextArea.Width(), maxHeight+1)
 	inputHeight := min(visibleLines+1, maxHeight)
 	newHeight := max(1, inputHeight)
