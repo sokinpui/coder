@@ -8,7 +8,7 @@ import (
 
 func init() {
 	registerCommand("shell", shellCmd, "run interactive terminal command or open subshell", PathArgumentCompleter)
-	registerCommand("!", shellCmd, "run interactive terminal command or open subshell (alias for /shell)", PathArgumentCompleter)
+	registerCommand("!", bangCmd, "run terminal command (alias for /shell <cmd>)", PathArgumentCompleter)
 }
 
 func shellCmd(args string, s SessionController) (CommandOutput, bool) {
@@ -18,4 +18,15 @@ func shellCmd(args string, s SessionController) (CommandOutput, bool) {
 		Payload: trimmed,
 		IsShell: true,
 	}, true
+}
+
+func bangCmd(args string, s SessionController) (CommandOutput, bool) {
+	trimmed := strings.TrimSpace(args)
+	if trimmed == "" {
+		return CommandOutput{
+			Type:    types.MessagesUpdated,
+			Payload: "Usage: !<command>",
+		}, false
+	}
+	return shellCmd(trimmed, s)
 }

@@ -111,13 +111,13 @@ func ParseCommand(input string) (cmdName string, args string, isCmd bool) {
 		return "@", strings.TrimSpace(input[2:]), true
 	}
 	if strings.HasPrefix(input, "/!") {
-		return "shell", strings.TrimSpace(input[2:]), true
+		return "!", strings.TrimSpace(input[2:]), true
 	}
 	if strings.HasPrefix(input, "@") {
 		return "@", strings.TrimSpace(input[1:]), true
 	}
 	if strings.HasPrefix(input, "!") {
-		return "shell", strings.TrimSpace(input[1:]), true
+		return "!", strings.TrimSpace(input[1:]), true
 	}
 
 	trimmedCmd := strings.TrimPrefix(trimmed, "/")
@@ -128,9 +128,6 @@ func ParseCommand(input string) (cmdName string, args string, isCmd bool) {
 
 	cmdName = parts[0]
 	args = strings.TrimSpace(trimmedCmd[len(cmdName):])
-	if cmdName == "!" {
-		cmdName = "shell"
-	}
 	return cmdName, args, true
 }
 
