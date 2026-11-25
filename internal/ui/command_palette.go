@@ -197,34 +197,76 @@ func (cp *CommandPaletteModel) applyTabCompletion(m Model) {
 		cp.updateSuggestions(m)
 		return
 	}
+}
 
-	trimmedLeft := strings.TrimLeft(cp.Input.Value(), " \t")
-	probe := trimmedLeft
-	if !strings.HasPrefix(probe, "/") && !strings.HasPrefix(probe, "@") && !strings.HasPrefix(probe, "!") {
-		probe = "/" + probe
+func (cp *CommandPaletteModel) cycleTabCompletion(m Model, delta int) {
+	total := len(cp.Items)
+	if total == 0 {
+		return
+	}
+	if cp.Cursor < 0 || cp.Cursor >= total {
+		cp.Cursor = 0
 	}
 
-	_, _, replacePrefix, ok := commands.ActiveCommandArg(probe)
+	item := cp.Items[cp.Cursor]
+	if !item.IsArg {
+		if delta > 0 {
+			cp.applyTabCompletion(m)
+			return
+		}
+		if !cp.HasNavigated {
+			cp.Cursor = total - 1
+		} else {
+			cp.Cursor = (cp.Cursor + delta + total) % total
+		}
+		cp.HasNavigated = true
+		return
+	}
+
+	if !cp.HasNavigated {
+		if delta < 0 {
+			cp.Cursor = total - 1
+		}
+	} else {
+		cp.Cursor = (cp.Cursor + delta + total) % total
+	}
+	cp.HasNavigated = true
+	cp.applyArgCompletion()
+}
+
+func (cp *CommandPaletteModel) applyArgCompletion() {
+	if len(cp.Items) == 0 || cp.Cursor < 0 || cp.Cursor >= len(cp.Items) {
+		return
+	}
+
+	item := cp.Items[cp.Cursor]
+	if !item.IsArg {
+		return
+	}
+
+	trimmedLeft := strings.TrimLeft(cp.Input.Value(), " \t")
+	_, _, replacePrefix, ok := parsePaletteCommandArg(trimmedLeft)
 	if !ok {
 		return
 	}
 
-	var completed string
-	if strings.HasSuffix(item.Name, "/") {
-		dirBase := strings.TrimSuffix(item.Name, "/")
+	cp.Input.SetValue(replacePrefix + formatCompletedArg(item.Name, false))
+	cp.Input.CursorEnd()
+}
+
+func formatCompletedArg(name string, trailingSpace bool) string {
+	if strings.HasSuffix(name, "/") {
+		dirBase := strings.TrimSuffix(name, "/")
 		formatted := commands.FormatArg(dirBase)
 		if strings.HasSuffix(formatted, `"`) {
-			completed = formatted[:len(formatted)-1] + `/"`
-		} else {
-			completed = formatted + "/"
+			return formatted[:len(formatted)-1] + `/"`
 		}
-	} else {
-		completed = commands.FormatArg(item.Name) + " "
+		return formatted + "/"
 	}
-
-	cp.Input.SetValue(replacePrefix + completed)
-	cp.Input.CursorEnd()
-	cp.updateSuggestions(m)
+	if trailingSpace {
+		return commands.FormatArg(name) + " "
+	}
+	return commands.FormatArg(name)
 }
 
 func (cp *CommandPaletteModel) resolveSubmitCommand(m Model) string {
@@ -407,14 +449,20 @@ func (m Model) handleKeyPressCommandPalette(msg tea.KeyMsg) (tea.Model, tea.Cmd,
 
 	case tea.KeyUp, tea.KeyCtrlK:
 		m.CommandPalette.moveCursor(-1)
+		m.CommandPalette.applyArgCompletion()
 		return m, nil, true
 
 	case tea.KeyDown, tea.KeyCtrlJ, tea.KeyCtrlN:
 		m.CommandPalette.moveCursor(1)
+		m.CommandPalette.applyArgCompletion()
 		return m, nil, true
 
 	case tea.KeyTab:
-		m.CommandPalette.applyTabCompletion(m)
+		m.CommandPalette.cycleTabCompletion(m, 1)
+		return m, nil, true
+
+	case tea.KeyShiftTab:
+		m.CommandPalette.cycleTabCompletion(m, -1)
 		return m, nil, true
 
 	case tea.KeyEnter:
