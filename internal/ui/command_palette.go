@@ -250,23 +250,8 @@ func (cp *CommandPaletteModel) applyArgCompletion() {
 		return
 	}
 
-	cp.Input.SetValue(replacePrefix + formatCompletedArg(item.Name, false))
+	cp.Input.SetValue(replacePrefix + commands.FormatArg(strings.TrimSuffix(item.Name, "/")))
 	cp.Input.CursorEnd()
-}
-
-func formatCompletedArg(name string, trailingSpace bool) string {
-	if strings.HasSuffix(name, "/") {
-		dirBase := strings.TrimSuffix(name, "/")
-		formatted := commands.FormatArg(dirBase)
-		if strings.HasSuffix(formatted, `"`) {
-			return formatted[:len(formatted)-1] + `/"`
-		}
-		return formatted + "/"
-	}
-	if trailingSpace {
-		return commands.FormatArg(name) + " "
-	}
-	return commands.FormatArg(name)
 }
 
 func (cp *CommandPaletteModel) resolveSubmitCommand(m Model) string {
