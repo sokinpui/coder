@@ -149,6 +149,10 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m.handleWheelScroll(2)
 	}
 
+	if msg.Action == tea.MouseActionMotion && !m.Chat.Selection.Dragging {
+		return m, nil
+	}
+
 	if len(m.Chat.RenderedLines) == 0 {
 		_ = (&m).renderConversation()
 	}

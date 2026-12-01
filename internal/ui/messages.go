@@ -34,6 +34,9 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	case modelsFetchedMsg:
 		m.Chat.IsFetchingModels = false
 		if msg.err != nil {
+			if m.IsHibernated {
+				m, _ = m.wakeFromHibernation()
+			}
 			m.Session.AddMessages(types.Message{
 				Type:    types.CommandErrorResultMessage,
 				Content: fmt.Sprintf("Failed to fetch models: %v", msg.err),
@@ -49,6 +52,9 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		cfg.AvailableModels = msg.models
 
 		if len(msg.models) == 0 {
+			if m.IsHibernated {
+				m, _ = m.wakeFromHibernation()
+			}
 			m.Session.AddMessages(types.Message{
 				Type:    types.CommandErrorResultMessage,
 				Content: "Warning: Server returned no available models.",
@@ -78,6 +84,9 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		}
 
 		if hasError {
+			if m.IsHibernated {
+				m, _ = m.wakeFromHibernation()
+			}
 			errorStrings = append(errorStrings, fmt.Sprintf("Available models: %v", msg.models))
 			m.Session.AddMessages(types.Message{
 				Type:    types.CommandErrorResultMessage,
@@ -820,6 +829,12 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			if err == nil {
 				m.GlamourRenderer = renderer
 			}
+			if m.IsHibernated {
+				var wakeCmd tea.Cmd
+				m, wakeCmd = m.wakeFromHibernation()
+				m.LastActivityAt = time.Now()
+				return m, wakeCmd, false
+			}
 			m.Chat.Viewport.SetContent(m.renderConversation())
 			if m.Chat.AutoScroll || m.Chat.Viewport.PastBottom() {
 				m.Chat.Viewport.GotoBottom()
@@ -901,6 +916,9 @@ func (m Model) shouldHibernateForeground() bool {
 }
 
 func (m Model) hibernateForegroundSession() Model {
+	if m.Chat.Selection.Active && len(m.Chat.RenderedLines) > 0 {
+		m.Chat.Viewport.SetContent(strings.Join(m.Chat.RenderedLines, "\n"))
+	}
 	m.Session.Hibernate()
 	m.IsHibernated = true
 	m.ClearCache()
@@ -910,8 +928,6 @@ func (m Model) hibernateForegroundSession() Model {
 	m.Chat.LineMetas = nil
 	m.Chat.MessageLineOffsets = nil
 	m.Chat.Selection = TextSelection{}
-	m.Chat.Viewport.SetContent(ToolMutedStyle.Render("  Session hibernated after inactivity to save memory. Press any key to restore."))
-	m.Chat.Viewport.GotoTop()
 	return m
 }
 
@@ -925,6 +941,9 @@ func (m Model) wakeFromHibernation() (Model, tea.Cmd) {
 	if !m.IsHibernated {
 		return m, nil
 	}
+	wasAtBottom := m.Chat.AutoScroll || m.Chat.Viewport.AtBottom()
+	oldY := m.Chat.Viewport.YOffset
+
 	m.IsHibernated = false
 	if m.Session == nil {
 		return m, nil
@@ -941,8 +960,14 @@ func (m Model) wakeFromHibernation() (Model, tea.Cmd) {
 	dirInfo := types.Message{Type: types.DirectoryMessage, Content: project.DirInfo()}
 	m.Session.PrependMessages(welcome, dirInfo)
 	m.syncActiveQueue()
-	m.Chat.Viewport.SetContent(m.renderConversation())
-	m.Chat.Viewport.GotoBottom()
 	m = m.updateLayout()
+	m.Chat.Viewport.SetContent(m.renderConversation())
+	if wasAtBottom {
+		m.Chat.Viewport.GotoBottom()
+		m.Chat.AutoScroll = true
+	} else {
+		maxOffset := max(0, len(m.Chat.RenderedLines)-m.Chat.Viewport.Height)
+		m.Chat.Viewport.SetYOffset(clamp(oldY, 0, maxOffset))
+	}
 	return m, tea.Batch(m.renderUncachedCmd(), m.updateTokenCountCmd())
 }

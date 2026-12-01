@@ -9,7 +9,7 @@ import (
 func (m Model) handleRenderMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	switch msg := msg.(type) {
 	case aiRenderedMsg:
-		if m.Session == nil || m.Session.GetID() != msg.sessID {
+		if m.Session == nil || m.Session.GetID() != msg.sessID || m.IsHibernated {
 			return m, nil, true
 		}
 		m.Chat.IsAIRendering = false
@@ -37,7 +37,7 @@ func (m Model) handleRenderMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 
 	case markdownBatchRenderedMsg:
-		if m.Session == nil || m.Session.GetID() != msg.sessID || msg.width != m.Chat.Viewport.Width {
+		if m.Session == nil || m.Session.GetID() != msg.sessID || msg.width != m.Chat.Viewport.Width || m.IsHibernated {
 			return m, nil, true
 		}
 
@@ -56,7 +56,7 @@ func (m Model) handleRenderMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 
 	case toolsBatchRenderedMsg:
-		if m.Session == nil || m.Session.GetID() != msg.sessID || msg.width != m.Chat.Viewport.Width {
+		if m.Session == nil || m.Session.GetID() != msg.sessID || msg.width != m.Chat.Viewport.Width || m.IsHibernated {
 			return m, nil, true
 		}
 
@@ -71,7 +71,7 @@ func (m Model) handleRenderMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 
 	case mediaBatchRenderedMsg:
-		if m.Session == nil || m.Session.GetID() != msg.sessID {
+		if m.Session == nil || m.Session.GetID() != msg.sessID || m.IsHibernated {
 			return m, nil, true
 		}
 
