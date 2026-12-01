@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -121,7 +122,7 @@ func renderUncachedToolsCmd(sessID string, messages []types.Message, cache map[T
 	}
 
 	var items []toolWorkItem
-	modesToWarm := []ToolViewMode{ToolViewCompact, ToolViewFull}
+	modesToWarm := []ToolViewMode{currentMode}
 
 	for _, msg := range messages {
 		if msg.Type == types.AIMessage || msg.Type == types.ToolCallMessage {
@@ -130,6 +131,9 @@ func renderUncachedToolsCmd(sessID string, messages []types.Message, cache map[T
 				for _, mode := range modesToWarm {
 					key := ToolCacheKey{ID: id, Mode: mode, Width: width}
 					if _, ok := cache[key]; ok {
+						continue
+					}
+					if mode == currentMode && len(items) >= 200 {
 						continue
 					}
 					items = append(items, toolWorkItem{
@@ -462,6 +466,7 @@ func idleCheckTickCmd() tea.Cmd {
 func releaseOSMemoryCmd() tea.Cmd {
 	return func() tea.Msg {
 		runtime.GC()
+		debug.FreeOSMemory()
 		return osMemoryReleasedMsg{}
 	}
 }

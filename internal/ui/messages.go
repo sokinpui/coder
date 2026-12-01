@@ -102,7 +102,9 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		}
 		switch m.State {
 		case stateAsking, stateThinking:
-			m.Chat.Viewport.SetContent(m.renderConversation())
+			if !m.updateThinkingSpinnerLine() {
+				m.Chat.Viewport.SetContent(m.renderConversation())
+			}
 			if m.Chat.AutoScroll {
 				m.Chat.Viewport.GotoBottom()
 			}
@@ -310,7 +312,12 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		}
 
 		var cmds []tea.Cmd
-		cmds = append(cmds, saveConversationCmd(targetSess), m.Chat.Spinner.Tick, m.renderUncachedCmd())
+		if saveCmd := saveConversationCmd(targetSess); saveCmd != nil {
+			cmds = append(cmds, saveCmd)
+		} else {
+			targetSess.ReleaseMemory()
+		}
+		cmds = append(cmds, m.Chat.Spinner.Tick, m.renderUncachedCmd())
 		if !m.Chat.LastInteractionFailed {
 			cmds = append(cmds, m.updateTokenCountCmd())
 		}

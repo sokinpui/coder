@@ -233,6 +233,15 @@ func (s *Session) Submit(ctx context.Context, input string) (<-chan types.Sessio
 	return s.runAgentLoop(ctx)
 }
 
+func sendSessionEvent(ctx context.Context, ch chan<- types.SessionEvent, ev types.SessionEvent) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case ch <- ev:
+		return true
+	}
+}
+
 func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	runCtx = pdf.WithSessionID(runCtx, s.ID)
@@ -258,17 +267,20 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 		for {
 			select {
 			case <-runCtx.Done():
-				eventChan <- types.SessionEvent{
+				select {
+				case eventChan <- types.SessionEvent{
 					Kind:  types.EventError,
 					Error: runCtx.Err(),
+				}:
+				default:
 				}
 				return
 			case chunk, ok := <-chunkChan:
 				if !ok {
-					eventChan <- types.SessionEvent{
+					sendSessionEvent(runCtx, eventChan, types.SessionEvent{
 						Kind:     types.EventComplete,
-						Messages: s.Messages,
-					}
+						Messages: s.GetMessages(),
+					})
 					return
 				}
 
@@ -283,15 +295,19 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 				}
 
 				if chunk.State != "" {
-					eventChan <- types.SessionEvent{
+					if !sendSessionEvent(runCtx, eventChan, types.SessionEvent{
 						Kind:    types.EventThinking,
 						Content: chunk.State,
+					}) {
+						return
 					}
 				}
 				if chunk.ReasoningContent != "" {
-					eventChan <- types.SessionEvent{
+					if !sendSessionEvent(runCtx, eventChan, types.SessionEvent{
 						Kind:             types.EventThinking,
 						ReasoningContent: chunk.ReasoningContent,
+					}) {
+						return
 					}
 				}
 				if chunk.ToolCallDelta != nil {
@@ -328,12 +344,14 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 					}
 					currTC := targetMsg.ToolCalls[delta.Index]
 					s.mu.Unlock()
-					eventChan <- types.SessionEvent{
+					if !sendSessionEvent(runCtx, eventChan, types.SessionEvent{
 						Kind:          types.EventToolCallDelta,
 						ToolCallIndex: delta.Index,
 						ToolCallID:    currTC.ID,
 						ToolName:      currTC.Name,
 						ToolArguments: currTC.Arguments,
+					}) {
+						return
 					}
 				}
 				if chunk.ToolCall != nil {
@@ -375,17 +393,21 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 						})
 					}
 					s.mu.Unlock()
-					eventChan <- types.SessionEvent{
+					if !sendSessionEvent(runCtx, eventChan, types.SessionEvent{
 						Kind:          types.EventToolCall,
 						ToolCallID:    chunk.ToolCall.CallID,
 						ToolName:      chunk.ToolCall.Name,
 						ToolArguments: chunk.ToolCall.Arguments,
+					}) {
+						return
 					}
 				}
 				if chunk.ToolConfirm != nil {
-					eventChan <- types.SessionEvent{
+					if !sendSessionEvent(runCtx, eventChan, types.SessionEvent{
 						Kind:    types.EventToolConfirm,
 						Confirm: chunk.ToolConfirm,
+					}) {
+						return
 					}
 				}
 				if chunk.ToolOutputChunk != "" && chunk.ToolCall != nil {
@@ -412,11 +434,13 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 						})
 					}
 					s.mu.Unlock()
-					eventChan <- types.SessionEvent{
+					if !sendSessionEvent(runCtx, eventChan, types.SessionEvent{
 						Kind:            types.EventToolOutputChunk,
 						ToolCallID:      chunk.ToolCall.CallID,
 						ToolName:        chunk.ToolCall.Name,
 						ToolOutputChunk: chunk.ToolOutputChunk,
+					}) {
+						return
 					}
 				}
 				if chunk.ToolResult != nil {
@@ -449,11 +473,13 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 						}
 					}
 					s.mu.Unlock()
-					eventChan <- types.SessionEvent{
+					if !sendSessionEvent(runCtx, eventChan, types.SessionEvent{
 						Kind:       types.EventToolResult,
 						ToolCallID: chunk.ToolResult.CallID,
 						ToolName:   chunk.ToolResult.Name,
 						ToolOutput: chunk.ToolResult.Output,
+					}) {
+						return
 					}
 				}
 				if chunk.Content != "" {
@@ -472,9 +498,11 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 						})
 					}
 					s.mu.Unlock()
-					eventChan <- types.SessionEvent{
+					if !sendSessionEvent(runCtx, eventChan, types.SessionEvent{
 						Kind:    types.EventChunk,
 						Content: chunk.Content,
+					}) {
+						return
 					}
 				}
 			}

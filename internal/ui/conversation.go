@@ -9,10 +9,10 @@ import (
 	"github.com/sokinpui/coder/internal/ui/markdown"
 )
 
-func (m Model) getAIMessageLines(msg types.Message, idx, total, viewportWidth int) []string {
+func (m Model) getAIMessageLines(msg types.Message, idx, total, viewportWidth int, allowToolCache bool) []string {
 	var lines []string
 	if len(msg.ToolCalls) > 0 {
-		tcPart := m.renderToolCalls(msg.ToolCalls, viewportWidth)
+		tcPart := m.renderToolCalls(msg.ToolCalls, viewportWidth, allowToolCache)
 		if tcPart != "" {
 			lines = append(lines, strings.Split(tcPart, "\n")...)
 		}
@@ -30,14 +30,14 @@ func (m Model) getAIMessageLines(msg types.Message, idx, total, viewportWidth in
 	return append(lines, strings.Split(msg.Content, "\n")...)
 }
 
-func (m Model) getMessageLines(msg types.Message, idx, total, viewportWidth int) []string {
+func (m Model) getMessageLines(msg types.Message, idx, total, viewportWidth int, allowToolCache bool) []string {
 	if msg.Type == types.AIMessage {
-		return m.getAIMessageLines(msg, idx, total, viewportWidth)
+		return m.getAIMessageLines(msg, idx, total, viewportWidth, allowToolCache)
 	}
 
 	if msg.Type == types.ToolCallMessage {
 		if len(msg.ToolCalls) > 0 {
-			rendered := m.renderToolCalls(msg.ToolCalls, viewportWidth)
+			rendered := m.renderToolCalls(msg.ToolCalls, viewportWidth, allowToolCache)
 			if rendered == "" {
 				return nil
 			}
@@ -52,7 +52,7 @@ func (m Model) getMessageLines(msg types.Message, idx, total, viewportWidth int)
 	}
 
 	if msg.Type == types.ToolResultMessage {
-		rendered := m.getOrRenderToolResult(msg, viewportWidth)
+		rendered := m.getOrRenderToolResult(msg, viewportWidth, allowToolCache)
 		if rendered == "" {
 			return nil
 		}
@@ -81,7 +81,7 @@ func (m Model) getMessageLines(msg types.Message, idx, total, viewportWidth int)
 		return cache.Lines
 	}
 
-	rendered := m.renderMessage(msg, viewportWidth)
+	rendered := m.renderMessage(msg, viewportWidth, allowToolCache)
 	if rendered == "" {
 		return nil
 	}
@@ -535,7 +535,7 @@ func shouldJoinWithSpace(prevTrimmed, firstWord, rawContent string) bool {
 	return true
 }
 
-func (m Model) renderConversationWithOffsets() (string, map[int]int, []string, []LineMeta) {
+func (m Model) renderConversationWithOffsets(buildMetas bool) (string, map[int]int, []string, []LineMeta, int) {
 	messages := m.Session.GetMessages()
 	viewportWidth := m.Chat.Viewport.Width
 
@@ -545,9 +545,20 @@ func (m Model) renderConversationWithOffsets() (string, map[int]int, []string, [
 	var allMetas []LineMeta
 
 	total := len(messages)
+	streamingTailStart := total
+	if m.Chat.IsStreaming && total > 0 {
+		lastGroup := messages[total-1].GroupID
+		streamingTailStart = total - 1
+		if lastGroup != "" {
+			for streamingTailStart > 0 && messages[streamingTailStart-1].GroupID == lastGroup {
+				streamingTailStart--
+			}
+		}
+	}
+
 	for i, msg := range messages {
 		messageLineOffsets[i] = currentLine
-		lines := m.getMessageLines(msg, i, total, viewportWidth)
+		lines := m.getMessageLines(msg, i, total, viewportWidth, i < streamingTailStart)
 		if len(lines) == 0 {
 			continue
 		}
@@ -558,34 +569,40 @@ func (m Model) renderConversationWithOffsets() (string, map[int]int, []string, [
 			}
 		}
 
-		isAIRendered := false
-		if msg.Type == types.AIMessage && msg.Content != "" {
-			if cache, ok := m.Chat.RenderCache[i]; ok && cache.Width == viewportWidth {
-				isAIRendered = true
+		if buildMetas {
+			isAIRendered := false
+			if msg.Type == types.AIMessage && msg.Content != "" {
+				if cache, ok := m.Chat.RenderCache[i]; ok && cache.Width == viewportWidth {
+					isAIRendered = true
+				}
 			}
+			metas := buildLineMetasForMessage(msg, i, lines, viewportWidth, isAIRendered)
+			allMetas = append(allMetas, metas...)
 		}
-		metas := buildLineMetasForMessage(msg, i, lines, viewportWidth, isAIRendered)
 
 		allLines = append(allLines, lines...)
-		allMetas = append(allMetas, metas...)
 		currentLine += len(lines)
 	}
+	thinkingLineCount := 0
 	if m.State == stateAsking || m.State == stateThinking {
 		thinkingLine := m.renderThinkingLine()
 		tLines := strings.Split(thinkingLine, "\n")
+		thinkingLineCount = len(tLines)
 		allLines = append(allLines, tLines...)
-		for _, tl := range tLines {
-			allMetas = append(allMetas, LineMeta{
-				MsgIndex:        -1,
-				ContentColStart: 0,
-				ContentColEnd:   lipgloss.Width(tl),
-				Text:            ansi.Strip(tl),
-				IsDecoration:    true,
-			})
+		if buildMetas {
+			for _, tl := range tLines {
+				allMetas = append(allMetas, LineMeta{
+					MsgIndex:        -1,
+					ContentColStart: 0,
+					ContentColEnd:   lipgloss.Width(tl),
+					Text:            ansi.Strip(tl),
+					IsDecoration:    true,
+				})
+			}
 		}
 	}
 
-	if len(allMetas) < len(allLines) {
+	if buildMetas && len(allMetas) < len(allLines) {
 		startIdx := len(allMetas)
 		var boxRun []boxRunItem
 		for i := len(allMetas); i < len(allLines); i++ {
@@ -623,7 +640,7 @@ func (m Model) renderConversationWithOffsets() (string, map[int]int, []string, [
 		processBoxMiddleLines(boxRun, allMetas, -1)
 		_ = startIdx
 	}
-	return strings.Join(allLines, "\n"), messageLineOffsets, allLines, allMetas
+	return strings.Join(allLines, "\n"), messageLineOffsets, allLines, allMetas, thinkingLineCount
 }
 
 func (m Model) renderThinkingLine() string {
@@ -639,12 +656,12 @@ func (m Model) renderThinkingLine() string {
 	return RenderThinkingSpinner(text, m.Chat.Spinner.View())
 }
 
-func (m Model) renderMessage(msg types.Message, viewportWidth int) string {
+func (m Model) renderMessage(msg types.Message, viewportWidth int, allowToolCache bool) string {
 	if msg.Type == types.ToolCallMessage {
-		return m.renderToolCalls(msg.ToolCalls, viewportWidth)
+		return m.renderToolCalls(msg.ToolCalls, viewportWidth, allowToolCache)
 	}
 	if msg.Type == types.ToolResultMessage {
-		return m.getOrRenderToolResult(msg, viewportWidth)
+		return m.getOrRenderToolResult(msg, viewportWidth, allowToolCache)
 	}
 	if m.KittyImage && msg.Type == types.ImageMessage {
 		if rendered, ok := RenderKittyImageMessageCached(msg, viewportWidth); ok {
@@ -661,18 +678,21 @@ func (m Model) renderMessage(msg types.Message, viewportWidth int) string {
 	return RenderMessage(msg, viewportWidth, nil, m.KittyImage)
 }
 
-func (m Model) renderToolCalls(toolCalls []types.ToolCall, width int) string {
+func (m Model) renderToolCalls(toolCalls []types.ToolCall, width int, allowCache bool) string {
 	if len(toolCalls) == 0 {
 		return ""
 	}
 	lines := make([]string, 0, len(toolCalls))
 	for _, tc := range toolCalls {
-		lines = append(lines, m.getOrRenderToolCall(tc, width))
+		lines = append(lines, m.getOrRenderToolCall(tc, width, allowCache))
 	}
 	return strings.Join(lines, "\n")
 }
 
-func (m Model) getOrRenderToolCall(tc types.ToolCall, width int) string {
+func (m Model) getOrRenderToolCall(tc types.ToolCall, width int, allowCache bool) string {
+	if !allowCache {
+		return RenderToolCall(tc, m.ToolMode, width)
+	}
 	key := ToolCacheKey{
 		ID:    ToolCallKeyID(tc),
 		Mode:  m.ToolMode,
@@ -686,8 +706,11 @@ func (m Model) getOrRenderToolCall(tc types.ToolCall, width int) string {
 	return rendered
 }
 
-func (m Model) getOrRenderToolResult(msg types.Message, width int) string {
+func (m Model) getOrRenderToolResult(msg types.Message, width int, allowCache bool) string {
 	toolName := m.getToolNameForCallID(msg.ToolCallID)
+	if !allowCache {
+		return RenderToolResult(msg.Content, msg.ToolCallID, toolName, m.ToolMode, width)
+	}
 	key := ToolCacheKey{
 		ID:    ToolResultKeyID(msg.ToolCallID, toolName, msg.Content),
 		Mode:  m.ToolMode,
@@ -720,14 +743,41 @@ func GetToolNameForCallID(messages []types.Message, callID string) string {
 }
 
 func (m *Model) renderConversation() string {
-	content, offsets, lines, metas := m.renderConversationWithOffsets()
+	buildMetas := m.Chat.Selection.Active
+	content, offsets, lines, metas, thinkingCount := m.renderConversationWithOffsets(buildMetas)
 	m.Chat.MessageLineOffsets = offsets
 	m.Chat.RenderedLines = lines
 	m.Chat.LineMetas = metas
+	m.Chat.ThinkingLineCount = thinkingCount
 	if m.Chat.Selection.Active && !m.Chat.Selection.IsEmpty() {
 		return m.applySelectionToLines(lines)
 	}
 	return content
+}
+
+func (m *Model) ensureLineMetas() {
+	if len(m.Chat.LineMetas) == len(m.Chat.RenderedLines) && len(m.Chat.RenderedLines) > 0 {
+		return
+	}
+	_, offsets, lines, metas, thinkingCount := m.renderConversationWithOffsets(true)
+	m.Chat.MessageLineOffsets = offsets
+	m.Chat.RenderedLines = lines
+	m.Chat.LineMetas = metas
+	m.Chat.ThinkingLineCount = thinkingCount
+}
+
+func (m *Model) updateThinkingSpinnerLine() bool {
+	if m.Chat.Selection.Active || m.Chat.ThinkingLineCount <= 0 || len(m.Chat.RenderedLines) < m.Chat.ThinkingLineCount {
+		return false
+	}
+	tLines := strings.Split(m.renderThinkingLine(), "\n")
+	if len(tLines) != m.Chat.ThinkingLineCount {
+		return false
+	}
+	baseLen := len(m.Chat.RenderedLines) - m.Chat.ThinkingLineCount
+	copy(m.Chat.RenderedLines[baseLen:], tLines)
+	m.Chat.Viewport.SetContent(strings.Join(m.Chat.RenderedLines, "\n"))
+	return true
 }
 
 func mediaMessageCacheKey(msg types.Message) string {

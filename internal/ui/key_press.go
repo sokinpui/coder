@@ -15,6 +15,7 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 	if m.Chat.Selection.Active && (msg.Type == tea.KeyEsc || msg.String() == "esc") {
 		m.Chat.Selection.Active = false
 		m.Chat.Selection.Dragging = false
+		m.Chat.LineMetas = nil
 		m.Chat.Viewport.SetContent(m.renderConversation())
 		return m, nil, true
 	}
@@ -82,6 +83,7 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		default:
 			m.ToolMode = ToolViewCompact
 		}
+		m.Chat.ToolRenderCache = make(map[ToolCacheKey]string)
 		m.Chat.Viewport.SetContent(m.renderConversation())
 
 		totalLines := len(m.Chat.RenderedLines)

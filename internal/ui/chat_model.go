@@ -57,6 +57,7 @@ type ChatModel struct {
 	IsPastingImage           bool
 	RenderedLines            []string
 	LineMetas                []LineMeta
+	ThinkingLineCount        int
 	Selection                TextSelection
 	AutoScroll               bool
 	QueuedPrompts            []string

@@ -2,13 +2,10 @@ package generation
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"strings"
 	"time"
 
@@ -57,7 +54,7 @@ type openAIResponse struct {
 	} `json:"choices"`
 }
 
-func (g *Generator) generateChatTask(ctx context.Context, systemInstruction string, messages []types.ChatMessage, tools []types.ToolDeclaration, streamChan chan<- types.StreamChunk, genConfig *config.ModelConfig) {
+func buildChatRequestBody(systemInstruction string, messages []types.ChatMessage, tools []types.ToolDeclaration, genConfig *config.ModelConfig) ([]byte, error) {
 	var apiMessages []openAIMessage
 	if systemInstruction != "" {
 		apiMessages = append(apiMessages, openAIMessage{
@@ -194,33 +191,26 @@ func (g *Generator) generateChatTask(ctx context.Context, systemInstruction stri
 		body["tool_choice"] = "auto"
 	}
 
-	jsonBody, _ := json.Marshal(body)
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", g.getChatURL(), bytes.NewBuffer(jsonBody))
+	return json.Marshal(body)
+}
+
+func (g *Generator) generateChatTask(ctx context.Context, systemInstruction string, messages []types.ChatMessage, tools []types.ToolDeclaration, streamChan chan<- types.StreamChunk, genConfig *config.ModelConfig) {
+	jsonBody, err := buildChatRequestBody(systemInstruction, messages, tools, genConfig)
 	if err != nil {
-		streamChan <- types.StreamChunk{Error: fmt.Errorf("failed to create request: %w", err)}
+		streamChan <- types.StreamChunk{Error: fmt.Errorf("failed to marshal request: %w", err)}
 		return
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
 
-	if g.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+g.APIKey)
-	}
-
-	resp, err := http.DefaultClient.Do(httpReq)
+	resp, err := g.doStreamingPost(ctx, g.getChatURL(), jsonBody)
+	jsonBody = nil
 	if err != nil {
 		if ctx.Err() == context.Canceled {
 			return
 		}
-		streamChan <- types.StreamChunk{Error: fmt.Errorf("failed to connect to server: %w", err)}
+		streamChan <- types.StreamChunk{Error: err}
 		return
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		errMsg, _ := io.ReadAll(resp.Body)
-		streamChan <- types.StreamChunk{Error: fmt.Errorf("server returned %d: %s", resp.StatusCode, string(errMsg))}
-		return
-	}
 
 	type partialToolCall struct {
 		id        string

@@ -3,6 +3,8 @@ package generation
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -95,6 +97,34 @@ func (g *Generator) GenerateTask(ctx context.Context, systemInstruction string, 
 		return
 	}
 	g.generateChatTask(ctx, systemInstruction, messages, tools, streamChan, &genConfig)
+}
+
+func (g *Generator) doStreamingPost(ctx context.Context, url string, jsonBody []byte) (*http.Response, error) {
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(jsonBody))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	if g.APIKey != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+g.APIKey)
+	}
+
+	resp, err := http.DefaultClient.Do(httpReq)
+	if err != nil {
+		if ctx.Err() == context.Canceled {
+			return nil, context.Canceled
+		}
+		return nil, fmt.Errorf("failed to connect to server: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		errMsg, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return nil, fmt.Errorf("server returned %d: %s", resp.StatusCode, string(errMsg))
+	}
+
+	return resp, nil
 }
 
 func isPDFChatMessage(msg types.ChatMessage) bool {

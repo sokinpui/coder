@@ -2,14 +2,11 @@ package generation
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"strings"
 	"time"
 
@@ -52,7 +49,7 @@ type responseStreamEvent struct {
 	} `json:"error,omitempty"`
 }
 
-func (g *Generator) generateResponsesTask(ctx context.Context, systemInstruction string, messages []types.ChatMessage, tools []types.ToolDeclaration, streamChan chan<- types.StreamChunk, genConfig *config.ModelConfig) {
+func buildResponsesRequestBody(systemInstruction string, messages []types.ChatMessage, tools []types.ToolDeclaration, genConfig *config.ModelConfig) ([]byte, error) {
 	var inputItems []any
 
 	for _, msg := range messages {
@@ -165,34 +162,26 @@ func (g *Generator) generateResponsesTask(ctx context.Context, systemInstruction
 		}
 	}
 
-	jsonBody, _ := json.Marshal(body)
+	return json.Marshal(body)
+}
 
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", g.getResponsesURL(), bytes.NewBuffer(jsonBody))
+func (g *Generator) generateResponsesTask(ctx context.Context, systemInstruction string, messages []types.ChatMessage, tools []types.ToolDeclaration, streamChan chan<- types.StreamChunk, genConfig *config.ModelConfig) {
+	jsonBody, err := buildResponsesRequestBody(systemInstruction, messages, tools, genConfig)
 	if err != nil {
-		streamChan <- types.StreamChunk{Error: fmt.Errorf("failed to create request: %w", err)}
+		streamChan <- types.StreamChunk{Error: fmt.Errorf("failed to marshal request: %w", err)}
 		return
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
 
-	if g.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+g.APIKey)
-	}
-
-	resp, err := http.DefaultClient.Do(httpReq)
+	resp, err := g.doStreamingPost(ctx, g.getResponsesURL(), jsonBody)
+	jsonBody = nil
 	if err != nil {
 		if ctx.Err() == context.Canceled {
 			return
 		}
-		streamChan <- types.StreamChunk{Error: fmt.Errorf("failed to connect to server: %w", err)}
+		streamChan <- types.StreamChunk{Error: err}
 		return
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		errBytes, _ := io.ReadAll(resp.Body)
-		streamChan <- types.StreamChunk{Error: fmt.Errorf("server returned status %d: %s", resp.StatusCode, string(errBytes))}
-		return
-	}
 
 	type partialToolCall struct {
 		id        string

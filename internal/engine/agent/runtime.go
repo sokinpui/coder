@@ -90,6 +90,15 @@ func (ar *AgentRuntime) RespondConfirmation(callID string, resp types.ToolConfir
 	}
 }
 
+func emitStreamChunk(ctx context.Context, ch chan<- AgentStreamChunk, chunk AgentStreamChunk) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case ch <- chunk:
+		return true
+	}
+}
+
 func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string, messages []types.Message, streamChan chan<- AgentStreamChunk) {
 	defer close(streamChan)
 
@@ -216,7 +225,9 @@ func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string,
 				Name:      tc.Name,
 				Arguments: tc.Arguments,
 			}
-			streamChan <- AgentStreamChunk{ToolCall: &callInfo}
+			if !emitStreamChunk(ctx, streamChan, AgentStreamChunk{ToolCall: &callInfo}) {
+				return
+			}
 
 			if ar.Permissions != nil && !ar.Permissions.IsToolEnabled(tc.Name) {
 				output := fmt.Sprintf("Permission denied: tool %s is disabled", tc.Name)
@@ -225,7 +236,9 @@ func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string,
 					Name:   tc.Name,
 					Output: output,
 				}
-				streamChan <- AgentStreamChunk{ToolResult: &resInfo}
+				if !emitStreamChunk(ctx, streamChan, AgentStreamChunk{ToolResult: &resInfo}) {
+					return
+				}
 				currentMessages = append(currentMessages, types.Message{
 					GroupID:    toolGroupID,
 					Type:       types.ToolResultMessage,
@@ -247,7 +260,9 @@ func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string,
 					Name:   tc.Name,
 					Output: output,
 				}
-				streamChan <- AgentStreamChunk{ToolResult: &resInfo}
+				if !emitStreamChunk(ctx, streamChan, AgentStreamChunk{ToolResult: &resInfo}) {
+					return
+				}
 				currentMessages = append(currentMessages, types.Message{
 					GroupID:    toolGroupID,
 					Type:       types.ToolResultMessage,
@@ -265,7 +280,9 @@ func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string,
 					ToolName:  tc.Name,
 					Arguments: tc.Arguments,
 				}
-				streamChan <- AgentStreamChunk{ToolConfirm: confirmReq}
+				if !emitStreamChunk(ctx, streamChan, AgentStreamChunk{ToolConfirm: confirmReq}) {
+					return
+				}
 
 				var resp types.ToolConfirmResponse
 				select {
@@ -287,7 +304,9 @@ func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string,
 						Name:   tc.Name,
 						Output: output,
 					}
-					streamChan <- AgentStreamChunk{ToolResult: &resInfo}
+					if !emitStreamChunk(ctx, streamChan, AgentStreamChunk{ToolResult: &resInfo}) {
+						return
+					}
 					currentMessages = append(currentMessages, types.Message{
 						GroupID:    toolGroupID,
 						Type:       types.ToolResultMessage,
@@ -311,12 +330,15 @@ func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string,
 			}()
 
 			for chunk := range outChan {
-				if ctx.Err() != nil {
-					return
-				}
-				streamChan <- AgentStreamChunk{
+				if !emitStreamChunk(ctx, streamChan, AgentStreamChunk{
 					ToolCall:        &callInfo,
 					ToolOutputChunk: chunk,
+				}) {
+					go func() {
+						for range outChan {
+						}
+					}()
+					return
 				}
 			}
 			if err != nil {
@@ -329,7 +351,9 @@ func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string,
 				Output: output,
 				Images: images,
 			}
-			streamChan <- AgentStreamChunk{ToolResult: &resInfo}
+			if !emitStreamChunk(ctx, streamChan, AgentStreamChunk{ToolResult: &resInfo}) {
+				return
+			}
 
 			currentMessages = append(currentMessages, types.Message{
 				GroupID:    toolGroupID,

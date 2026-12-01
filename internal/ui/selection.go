@@ -165,6 +165,7 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			}
 			m.Chat.Selection.Active = false
 			m.Chat.Selection.Dragging = false
+			m.Chat.LineMetas = nil
 			m.Chat.Viewport.SetContent(m.renderConversation())
 			return m, textarea.Blink
 		}
@@ -178,6 +179,7 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			Start:    SelectionPoint{Row: absRow, Col: col},
 			End:      SelectionPoint{Row: absRow, Col: col},
 		}
+		(&m).ensureLineMetas()
 		m.Chat.Viewport.SetContent(m.applySelectionToLines(m.Chat.RenderedLines))
 		return m, nil
 
@@ -213,6 +215,7 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		m.Chat.Selection.Dragging = false
 		if m.Chat.Selection.IsEmpty() {
 			m.Chat.Selection.Active = false
+			m.Chat.LineMetas = nil
 			m.Chat.Viewport.SetContent(m.renderConversation())
 			return m, nil
 		}
