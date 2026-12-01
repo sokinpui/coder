@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sokinpui/coder/internal/config"
@@ -18,6 +19,7 @@ import (
 )
 
 type Session struct {
+	mu                 sync.RWMutex
 	ID                 string
 	config             *config.Config
 	Runtime            *Runtime
@@ -36,6 +38,8 @@ type Session struct {
 	contextFiles       []string
 	contextLoadedAt    time.Time
 	isStreaming        bool
+	queuedPrompts      []string
+	hibernated         bool
 }
 
 func New(cfg *config.Config, mode string, instruction string, contextFiles []string) (*Session, error) {
@@ -85,7 +89,7 @@ func NewWithMessages(cfg *config.Config, initialMessages []types.Message, mode s
 	}
 
 	s := &Session{
-		ID:              fmt.Sprintf("%d", time.Now().UnixNano()),
+		ID:              engine.NewSessionID(),
 		config:          &cfgCopy,
 		Runtime:         rt,
 		historyManager:  hist,
@@ -166,12 +170,18 @@ func (s *Session) GetInstruction() string {
 }
 
 func (s *Session) GetContextFiles() []string {
-	return s.contextFiles
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	files := make([]string, len(s.contextFiles))
+	copy(files, s.contextFiles)
+	return files
 }
 
 func (s *Session) SetContextFiles(files []string) {
+	s.mu.Lock()
 	s.contextFiles = files
 	s.contextLoadedAt = time.Time{}
+	s.mu.Unlock()
 }
 
 func AppendUnique(original []string, newItems []string) []string {
@@ -179,19 +189,27 @@ func AppendUnique(original []string, newItems []string) []string {
 }
 
 func (s *Session) GetLastModifiedFiles() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.lastModifiedFiles
 }
 
 func (s *Session) SetLastModifiedFiles(files []string) {
+	s.mu.Lock()
 	s.lastModifiedFiles = files
+	s.mu.Unlock()
 }
 
 func (s *Session) HasAppliedChanges() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.hasAppliedChanges
 }
 
 func (s *Session) SetHasAppliedChanges(applied bool) {
+	s.mu.Lock()
 	s.hasAppliedChanges = applied
+	s.mu.Unlock()
 }
 
 func (s *Session) GetMode() string {
@@ -226,6 +244,12 @@ func (s *Session) SetModel(model string) {
 }
 
 func (s *Session) HasChatHistory() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.hasChatHistoryLocked()
+}
+
+func (s *Session) hasChatHistoryLocked() bool {
 	if s.historyFilename != "" {
 		return true
 	}
@@ -242,9 +266,54 @@ func (s *Session) HasChatHistory() bool {
 }
 
 func (s *Session) IsStreaming() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.isStreaming
 }
 
 func (s *Session) SetStreaming(v bool) {
+	s.mu.Lock()
 	s.isStreaming = v
+	s.mu.Unlock()
+}
+
+func (s *Session) GetQueuedPrompts() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]string, len(s.queuedPrompts))
+	copy(out, s.queuedPrompts)
+	return out
+}
+
+func (s *Session) SetQueuedPrompts(prompts []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(prompts) == 0 {
+		s.queuedPrompts = nil
+		return
+	}
+	s.queuedPrompts = append([]string(nil), prompts...)
+}
+
+func (s *Session) ReleaseMemory() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.isStreaming {
+		return
+	}
+	types.StripTransientMediaData(s.messages)
+	s.projectSourceFiles = nil
+	s.contextLoadedAt = time.Time{}
+}
+
+func (s *Session) Hibernate() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.isStreaming || s.historyFilename == "" {
+		return
+	}
+	s.messages = nil
+	s.projectSourceFiles = nil
+	s.contextLoadedAt = time.Time{}
+	s.hibernated = true
 }

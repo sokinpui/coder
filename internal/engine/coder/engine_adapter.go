@@ -7,6 +7,7 @@ import (
 
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/engine/commands"
+	"github.com/sokinpui/coder/internal/engine/source"
 	"github.com/sokinpui/coder/internal/engine/token"
 	"github.com/sokinpui/coder/internal/types"
 )
@@ -31,7 +32,19 @@ func (s *Session) Capabilities() engine.Capability {
 }
 
 func (s *Session) TokenCount() int {
-	return token.CountTokens(s.GetPrompt())
+	s.mu.RLock()
+	mode := s.mode
+	instruction := s.instruction
+	contextFiles := append([]string(nil), s.contextFiles...)
+	projectSourceFiles := append([]string(nil), s.projectSourceFiles...)
+	messages := make([]types.Message, len(s.messages))
+	copy(messages, s.messages)
+	s.mu.RUnlock()
+
+	if len(projectSourceFiles) == 0 && len(contextFiles) > 0 {
+		projectSourceFiles, _ = source.LoadProjectSourceFiles(contextFiles)
+	}
+	return token.CountTokens(buildPromptFrom(mode, instruction, projectSourceFiles, messages))
 }
 
 func (s *Session) Cancel() {
@@ -57,7 +70,7 @@ func (s *Session) ExecuteCommand(input string) (commands.CommandOutput, bool) {
 	}
 	if out.Type == types.ShellExecutionStarted {
 		shellGroupID := fmt.Sprintf("shell_%d", time.Now().UnixNano())
-		s.messages = append(s.messages, types.Message{GroupID: shellGroupID, Type: types.ShellCmdMessage, Content: input})
+		s.AddMessages(types.Message{GroupID: shellGroupID, Type: types.ShellCmdMessage, Content: input})
 		return out, success
 	}
 
@@ -72,7 +85,7 @@ func (s *Session) ExecuteCommand(input string) (commands.CommandOutput, bool) {
 	} else if out.IsShell {
 		msgType = types.ShellCmdMessage
 	}
-	s.messages = append(s.messages, types.Message{GroupID: cmdGroupID, Type: msgType, Content: input})
+	s.AddMessages(types.Message{GroupID: cmdGroupID, Type: msgType, Content: input})
 
 	if success {
 		resType := types.CommandResultMessage
@@ -85,7 +98,7 @@ func (s *Session) ExecuteCommand(input string) (commands.CommandOutput, bool) {
 		} else if out.IsContext {
 			resType = types.ContextCmdResultMessage
 		}
-		s.messages = append(s.messages, types.Message{GroupID: cmdGroupID, Type: resType, Content: out.Payload})
+		s.AddMessages(types.Message{GroupID: cmdGroupID, Type: resType, Content: out.Payload})
 	} else {
 		errType := types.CommandErrorResultMessage
 		if out.IsFileApply {
@@ -93,12 +106,12 @@ func (s *Session) ExecuteCommand(input string) (commands.CommandOutput, bool) {
 		} else if out.IsFileApplyUndo {
 			errType = types.FileApplyUndoCmdErrorMessage
 		}
-		s.messages = append(s.messages, types.Message{GroupID: cmdGroupID, Type: errType, Content: out.Payload})
+		s.AddMessages(types.Message{GroupID: cmdGroupID, Type: errType, Content: out.Payload})
 	}
 	if len(out.Messages) > 0 {
 		for _, extraMsg := range out.Messages {
 			extraMsg.GroupID = cmdGroupID
-			s.messages = append(s.messages, extraMsg)
+			s.AddMessages(extraMsg)
 		}
 	}
 	return out, success
@@ -112,7 +125,10 @@ func (s *Session) CreateNew(mode string) (engine.EngineSession, error) {
 }
 
 func (s *Session) Submit(ctx context.Context, input string) (<-chan types.SessionEvent, error) {
+	s.mu.Lock()
 	s.messages = append(s.messages, types.Message{Type: types.UserMessage, Content: input})
+	s.hibernated = false
+	s.mu.Unlock()
 	ev := s.StartGeneration()
 	return s.bridgeStreamEvent(ctx, ev), nil
 }
@@ -190,13 +206,7 @@ func (s *Session) bridgeStreamEvent(ctx context.Context, ev types.Event) <-chan 
 					}
 				}
 				if chunk.Content != "" {
-					messages := s.GetMessages()
-					aiIdx := len(messages) - 1
-					if len(messages) > 0 && messages[aiIdx].Type == types.AIMessage {
-						s.messages[aiIdx].Content += chunk.Content
-					} else {
-						s.AddMessages(types.Message{Type: types.AIMessage, Content: chunk.Content})
-					}
+					s.appendToLastAI(chunk.Content)
 					eventChan <- types.SessionEvent{
 						Kind:    types.EventChunk,
 						Content: chunk.Content,

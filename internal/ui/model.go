@@ -1,13 +1,15 @@
 package ui
 
 import (
+	"sort"
+	"time"
+
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/sokinpui/coder/internal/config"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/project"
 	"github.com/sokinpui/coder/internal/types"
 	"github.com/sokinpui/coder/internal/ui/markdown"
-	"sort"
 )
 
 const welcomeMessage = `Welcome to Coder!
@@ -32,7 +34,6 @@ type Model struct {
 
 	ActiveSessions      []engine.EngineSession
 	Session             engine.EngineSession
-	SessionQueues       map[string][]string
 	State               state
 	ActiveOverlay       overlayMode
 	Quitting            bool
@@ -47,6 +48,8 @@ type Model struct {
 	TokenCount          int
 	ToolMode            ToolViewMode
 	KittyImage          bool
+	LastActivityAt      time.Time
+	IsHibernated        bool
 }
 
 func NewModel(sess engine.EngineSession, initialInput string) (Model, error) {
@@ -76,7 +79,6 @@ func NewModel(sess engine.EngineSession, initialInput string) (Model, error) {
 		Btw:                 NewBtwModel(),
 		CommandPalette:      NewCommandPalette(),
 		Session:             sess,
-		SessionQueues:       make(map[string][]string),
 		ActiveOverlay:       overlayNone,
 		State:               stateIdle,
 		GlamourRenderer:     renderer,
@@ -84,6 +86,7 @@ func NewModel(sess engine.EngineSession, initialInput string) (Model, error) {
 		CommandDescriptions: commandDescriptions,
 		ToolMode:            ToolViewCompact,
 		KittyImage:          kittyImage,
+		LastActivityAt:      time.Now(),
 	}
 	return m, nil
 }
@@ -187,6 +190,37 @@ func (m *Model) addActiveSession(sess engine.EngineSession) {
 	m.ActiveSessions = append(m.ActiveSessions, sess)
 }
 
+func (m *Model) removeActiveSession(id string) {
+	if id == "" {
+		return
+	}
+	filtered := m.ActiveSessions[:0]
+	for _, s := range m.ActiveSessions {
+		if s != nil && s.GetID() != id {
+			filtered = append(filtered, s)
+		}
+	}
+	m.ActiveSessions = filtered
+}
+
+func (m *Model) retireSessionCmd(oldSess engine.EngineSession) tea.Cmd {
+	if oldSess == nil {
+		return nil
+	}
+	if m.Session != nil && oldSess.GetID() == m.Session.GetID() {
+		return nil
+	}
+	if oldSess.IsStreaming() {
+		return nil
+	}
+	if oldSess.HasChatHistory() || oldSess.GetHistoryFilename() != "" || len(oldSess.GetQueuedPrompts()) > 0 {
+		return saveAndEvictSessionCmd(oldSess)
+	}
+	oldSess.ReleaseMemory()
+	m.removeActiveSession(oldSess.GetID())
+	return nil
+}
+
 func (m Model) switchSessionByID(id string) tea.Cmd {
 	for _, sess := range m.ActiveSessions {
 		if sess.GetID() == id {
@@ -236,26 +270,14 @@ func (m Model) currentQueuedPrompts() []string {
 	if m.Session == nil {
 		return m.Chat.QueuedPrompts
 	}
-	if m.SessionQueues != nil {
-		if q, ok := m.SessionQueues[m.Session.GetID()]; ok {
-			return q
-		}
-	}
-	return m.Chat.QueuedPrompts
+	return m.Session.GetQueuedPrompts()
 }
 
 func (m *Model) setQueuedPrompts(prompts []string) {
 	if m.Session != nil {
-		if m.SessionQueues == nil {
-			m.SessionQueues = make(map[string][]string)
-		}
-		if len(prompts) == 0 {
-			delete(m.SessionQueues, m.Session.GetID())
-		} else {
-			m.SessionQueues[m.Session.GetID()] = prompts
-		}
+		m.Session.SetQueuedPrompts(prompts)
 	}
-	m.Chat.QueuedPrompts = prompts
+	m.Chat.QueuedPrompts = append([]string(nil), prompts...)
 }
 
 func (m *Model) enqueuePrompt(prompt string) {

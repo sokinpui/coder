@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"sort"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sokinpui/coder/internal/engine"
+	"github.com/sokinpui/coder/internal/engine/commands"
 	"github.com/sokinpui/coder/internal/project"
 	"github.com/sokinpui/coder/internal/types"
 	"github.com/sokinpui/coder/internal/ui/markdown"
@@ -139,7 +141,10 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 					m.Chat.TextArea.Focus()
 				}
 			}
-			return m, saveConversationCmd(targetSess), true
+			if isActive {
+				return m, saveConversationCmd(targetSess), true
+			}
+			return m, saveAndEvictSessionCmd(targetSess), true
 		}
 
 		if msg.event.Kind == types.EventToolConfirm && isActive {
@@ -267,6 +272,9 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 
 		isActive := m.Session != nil && targetSess.GetID() == m.Session.GetID()
 		if !isActive || !m.Chat.IsStreaming {
+			if !isActive {
+				return m.finishBackgroundSession(targetSess)
+			}
 			return m, saveConversationCmd(targetSess), true
 		}
 
@@ -403,10 +411,12 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 
 			oldSess := m.Session
 			var oldQueue []string
-			if oldSess != nil && m.SessionQueues != nil {
-				oldQueue = m.SessionQueues[oldSess.GetID()]
+			if oldSess != nil {
+				oldQueue = oldSess.GetQueuedPrompts()
+				oldSess.SetQueuedPrompts(nil)
 			}
 			m.Session = msg.newSess
+			m.IsHibernated = false
 			m.ClearCache()
 			m.setQueuedPrompts(oldQueue)
 			m.addActiveSession(msg.newSess)
@@ -418,7 +428,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.Chat.Viewport.GotoBottom()
 			m.Chat.TextArea.Focus()
 			m = m.updateLayout()
-			return m, tea.Batch(clearStatusBarCmd(), m.updateTokenCountCmd(), m.renderUncachedCmd(), textarea.Blink, saveConversationCmd(oldSess)), true
+			return m, tea.Batch(clearStatusBarCmd(), m.updateTokenCountCmd(), m.renderUncachedCmd(), textarea.Blink, m.retireSessionCmd(oldSess)), true
 		}
 		return m, nil, true
 
@@ -436,6 +446,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 
 		m.ActiveOverlay = overlayNone
 		m.Session = msg.sess
+		m.IsHibernated = false
 		m.ClearCache()
 		m.syncActiveQueue()
 		m.addActiveSession(msg.sess)
@@ -477,7 +488,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		var cmds []tea.Cmd
 		cmds = append(cmds, textarea.Blink, m.updateTokenCountCmd(), m.renderUncachedCmd())
 		if oldSess != nil && oldSess.GetID() != msg.sess.GetID() {
-			cmds = append(cmds, saveConversationCmd(oldSess))
+			cmds = append(cmds, m.retireSessionCmd(oldSess))
 		}
 		return m, tea.Batch(cmds...), true
 
@@ -485,6 +496,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		oldSess := m.Session
 		m.ActiveOverlay = overlayNone
 		m.Session = msg.sess
+		m.IsHibernated = false
 		m.syncActiveQueue()
 		m.ClearCache()
 		m.AvailableCommands = msg.sess.GetSupportedCommands()
@@ -514,24 +526,65 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.Chat.TextArea.Reset()
 		m.Chat.TextArea.SetHeight(1)
 		m = m.updateLayout()
-		if ctxCtrl, ok := m.Session.(engine.ContextController); ok {
-			_ = ctxCtrl.LoadContext()
-		}
-
 		m.Chat.Viewport.SetContent(m.renderConversation())
 		m.Chat.Viewport.GotoBottom()
 		var cmds []tea.Cmd
 		cmds = append(cmds, textarea.Blink, m.updateTokenCountCmd(), m.renderUncachedCmd())
 		if oldSess != nil && oldSess.GetID() != msg.sess.GetID() {
-			cmds = append(cmds, saveConversationCmd(oldSess))
+			cmds = append(cmds, m.retireSessionCmd(oldSess))
 		}
 		return m, tea.Batch(cmds...), true
 
 	case titleGeneratedMsg:
+		if msg.sessID != "" && (m.Session == nil || m.Session.GetID() != msg.sessID) {
+			return m, nil, true
+		}
 		m.Chat.AnimatingTitle = true
 		m.Chat.FullGeneratedTitle = msg.title
 		m.Chat.DisplayedTitle = ""
 		return m, animateTitleTick(), true
+
+	case sessionSavedMsg:
+		if msg.err != nil {
+			targetSess := m.getSessionByID(msg.sessID)
+			if targetSess != nil && m.Session != nil && targetSess.GetID() == m.Session.GetID() {
+				m.StatusBarMessage = fmt.Sprintf("Error saving conversation: %v", msg.err)
+				return m, clearStatusBarCmd(), true
+			}
+			return m, nil, true
+		}
+		targetSess := m.getSessionByID(msg.sessID)
+		if targetSess == nil {
+			return m, nil, true
+		}
+		if !targetSess.IsStreaming() {
+			targetSess.ReleaseMemory()
+		}
+		isForeground := m.Session != nil && targetSess.GetID() == m.Session.GetID()
+		if msg.evict && !isForeground && !targetSess.IsStreaming() && len(targetSess.GetQueuedPrompts()) == 0 {
+			m.removeActiveSession(targetSess.GetID())
+			if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 1 && len(m.Selector.Tabs) > 0 {
+				m = m.refreshHistorySelectorItems()
+			}
+		}
+		return m, nil, true
+
+	case idleCheckTickMsg:
+		if m.shouldHibernateForeground() {
+			if m.Session.HasChatHistory() || m.Session.GetHistoryFilename() != "" {
+				if err := m.Session.SaveConversation(); err == nil && m.Session.GetHistoryFilename() != "" {
+					m = m.hibernateForegroundSession()
+					return m, tea.Batch(idleCheckTickCmd(), releaseOSMemoryCmd()), true
+				}
+			} else {
+				m.Session.ReleaseMemory()
+				m.ClearCache()
+			}
+		}
+		return m, idleCheckTickCmd(), true
+
+	case osMemoryReleasedMsg:
+		return m, nil, true
 
 	case PasteResultMsg:
 		m.Chat.IsPastingImage = false
@@ -720,7 +773,10 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				m.Chat.TextArea.Focus()
 			}
 		}
-		return m, saveConversationCmd(targetSess), true
+		if m.Session != nil && targetSess.GetID() == m.Session.GetID() {
+			return m, saveConversationCmd(targetSess), true
+		}
+		return m, saveAndEvictSessionCmd(targetSess), true
 
 	case tokenCountResultMsg:
 		if m.Session != nil && m.Session.GetID() == msg.sessID {
@@ -761,7 +817,112 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if m.Chat.AutoScroll || m.Chat.Viewport.PastBottom() {
 			m.Chat.Viewport.GotoBottom()
 		}
-		return m, nil, false
 	}
 	return m, nil, false
+}
+
+func (m Model) finishBackgroundSession(targetSess engine.EngineSession) (tea.Model, tea.Cmd, bool) {
+	msgs := targetSess.GetMessages()
+	lastFailed := len(msgs) > 0 && (msgs[len(msgs)-1].Type == types.CommandErrorResultMessage || msgs[len(msgs)-1].Type == types.InterruptedMessage)
+
+	if !lastFailed {
+		for q := targetSess.GetQueuedPrompts(); len(q) > 0; q = targetSess.GetQueuedPrompts() {
+			nextInput := q[0]
+			targetSess.SetQueuedPrompts(q[1:])
+			if strings.TrimSpace(nextInput) == "" {
+				continue
+			}
+			if !commands.IsCommand(nextInput) {
+				var cmds []tea.Cmd
+				if !targetSess.IsTitleGenerated() {
+					cmds = append(cmds, generateTitleCmd(targetSess, nextInput))
+				}
+				eventChan, err := targetSess.Submit(context.Background(), nextInput)
+				if err != nil {
+					targetSess.AddMessages(types.Message{
+						Type:    types.CommandErrorResultMessage,
+						Content: err.Error(),
+					})
+					break
+				}
+				cmds = append(cmds, listenForEvents(targetSess.GetID(), eventChan))
+				return m, tea.Batch(cmds...), true
+			}
+
+			cmdOut, _ := targetSess.ExecuteCommand(nextInput)
+			if cmdOut.SubmitPrompt != "" {
+				var cmds []tea.Cmd
+				if !targetSess.IsTitleGenerated() {
+					cmds = append(cmds, generateTitleCmd(targetSess, cmdOut.SubmitPrompt))
+				}
+				eventChan, err := targetSess.Submit(context.Background(), cmdOut.SubmitPrompt)
+				if err != nil {
+					targetSess.AddMessages(types.Message{
+						Type:    types.CommandErrorResultMessage,
+						Content: err.Error(),
+					})
+					break
+				}
+				cmds = append(cmds, listenForEvents(targetSess.GetID(), eventChan))
+				return m, tea.Batch(cmds...), true
+			}
+		}
+	}
+
+	if cmd := m.retireSessionCmd(targetSess); cmd != nil {
+		return m, cmd, true
+	}
+	if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 1 && len(m.Selector.Tabs) > 0 {
+		m = m.refreshHistorySelectorItems()
+	}
+	return m, nil, true
+}
+
+func (m Model) shouldHibernateForeground() bool {
+	if m.IsHibernated || m.Quitting || m.State != stateIdle || m.ActiveOverlay != overlayNone || m.needsSpinner() {
+		return false
+	}
+	if m.Session == nil || m.Session.IsStreaming() || len(m.Session.GetQueuedPrompts()) > 0 {
+		return false
+	}
+	return !m.LastActivityAt.IsZero() && time.Since(m.LastActivityAt) >= foregroundIdleTimeout
+}
+
+func (m Model) hibernateForegroundSession() Model {
+	m.Session.Hibernate()
+	m.IsHibernated = true
+	m.ClearCache()
+	m.Chat.RenderedLines = nil
+	m.Chat.LineMetas = nil
+	m.Chat.MessageLineOffsets = nil
+	m.Chat.Selection = TextSelection{}
+	m.Chat.Viewport.SetContent(ToolMutedStyle.Render("  Session hibernated after inactivity to save memory. Press any key to restore."))
+	m.Chat.Viewport.GotoTop()
+	return m
+}
+
+func (m Model) wakeFromHibernation() (Model, tea.Cmd) {
+	if !m.IsHibernated {
+		return m, nil
+	}
+	m.IsHibernated = false
+	if m.Session == nil {
+		return m, nil
+	}
+	filename := m.Session.GetHistoryFilename()
+	if filename == "" {
+		return m, nil
+	}
+	if err := m.Session.LoadConversation(filename); err != nil {
+		m.StatusBarMessage = fmt.Sprintf("Failed to restore hibernated session: %v", err)
+		return m, clearStatusBarCmd()
+	}
+	welcome := types.Message{Type: types.InitMessage, Content: welcomeMessage}
+	dirInfo := types.Message{Type: types.DirectoryMessage, Content: project.DirInfo()}
+	m.Session.PrependMessages(welcome, dirInfo)
+	m.syncActiveQueue()
+	m.Chat.Viewport.SetContent(m.renderConversation())
+	m.Chat.Viewport.GotoBottom()
+	m = m.updateLayout()
+	return m, tea.Batch(m.renderUncachedCmd(), m.updateTokenCountCmd())
 }

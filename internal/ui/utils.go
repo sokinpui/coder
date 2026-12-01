@@ -25,6 +25,8 @@ import (
 )
 
 const statusBarMessageDuration = 1 * time.Second
+const foregroundIdleTimeout = 5 * time.Minute
+const idleCheckInterval = 30 * time.Second
 
 func listenForEvents(sessID string, sub <-chan types.SessionEvent) tea.Cmd {
 	return func() tea.Msg {
@@ -429,14 +431,38 @@ func loadConversationCmd(sess engine.EngineSession, filename string) tea.Cmd {
 }
 
 func saveConversationCmd(sess engine.EngineSession) tea.Cmd {
-	if sess == nil || (!sess.HasChatHistory() && sess.GetHistoryFilename() == "") {
+	return saveSessionCmd(sess, false)
+}
+
+func saveAndEvictSessionCmd(sess engine.EngineSession) tea.Cmd {
+	return saveSessionCmd(sess, true)
+}
+
+func saveSessionCmd(sess engine.EngineSession, evict bool) tea.Cmd {
+	if sess == nil || (!sess.HasChatHistory() && sess.GetHistoryFilename() == "" && len(sess.GetQueuedPrompts()) == 0) {
 		return nil
 	}
+	sessID := sess.GetID()
 	return func() tea.Msg {
-		if err := sess.SaveConversation(); err != nil {
-			return errorMsg{sessID: sess.GetID(), error: err}
+		err := sess.SaveConversation()
+		return sessionSavedMsg{
+			sessID: sessID,
+			evict:  evict,
+			err:    err,
 		}
-		return nil
+	}
+}
+
+func idleCheckTickCmd() tea.Cmd {
+	return tea.Tick(idleCheckInterval, func(t time.Time) tea.Msg {
+		return idleCheckTickMsg{}
+	})
+}
+
+func releaseOSMemoryCmd() tea.Cmd {
+	return func() tea.Msg {
+		runtime.GC()
+		return osMemoryReleasedMsg{}
 	}
 }
 
@@ -459,10 +485,11 @@ func clearStatusBarCmd() tea.Cmd {
 }
 
 func generateTitleCmd(sess engine.EngineSession, userPrompt string) tea.Cmd {
+	sessID := sess.GetID()
 	return func() tea.Msg {
 		// This runs in a goroutine managed by Bubble Tea.
 		title := sess.GenerateTitle(context.Background(), userPrompt)
-		return titleGeneratedMsg{title: title}
+		return titleGeneratedMsg{sessID: sessID, title: title}
 	}
 }
 

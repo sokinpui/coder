@@ -1,12 +1,25 @@
 package ui
 
 import (
+	"time"
+
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, loadInitialContextCmd(m.Session), fetchModelsCmd(m.Session.GetConfig()), m.Chat.Spinner.Tick, m.updateTokenCountCmd(), m.renderUncachedCmd())
+	cmds := []tea.Cmd{
+		textarea.Blink,
+		fetchModelsCmd(m.Session.GetConfig()),
+		m.Chat.Spinner.Tick,
+		m.updateTokenCountCmd(),
+		m.renderUncachedCmd(),
+		idleCheckTickCmd(),
+	}
+	if m.Chat.AutoSubmitPending {
+		cmds = append(cmds, loadInitialContextCmd(m.Session))
+	}
+	return tea.Batch(cmds...)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -16,20 +29,43 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	)
 
 	if wheelMsg, ok := msg.(MouseWheelScrollMsg); ok {
-		return m.handleWheelScroll(wheelMsg.Lines)
+		m.LastActivityAt = time.Now()
+		var wakeCmd tea.Cmd
+		if m.IsHibernated {
+			m, wakeCmd = m.wakeFromHibernation()
+		}
+		nextModel, scrollCmd := m.handleWheelScroll(wheelMsg.Lines)
+		return nextModel, tea.Batch(wakeCmd, scrollCmd)
 	}
 
 	if mouseMsg, ok := msg.(tea.MouseMsg); ok {
-		return m.handleMouseMsg(mouseMsg)
+		var wakeCmd tea.Cmd
+		if mouseMsg.Action != tea.MouseActionMotion {
+			m.LastActivityAt = time.Now()
+			if m.IsHibernated {
+				m, wakeCmd = m.wakeFromHibernation()
+			}
+		}
+		nextModel, mouseCmd := m.handleMouseMsg(mouseMsg)
+		return nextModel, tea.Batch(wakeCmd, mouseCmd)
 	}
 
 	// Reset cycling flag on any key press that is not Tab.
-	if key, ok := msg.(tea.KeyMsg); ok && key.Type != tea.KeyTab && key.Type != tea.KeyShiftTab {
-		m.Chat.IsCyclingCompletions = false
+	var wakeCmd tea.Cmd
+	key, isKey := msg.(tea.KeyMsg)
+	if isKey {
+		m.LastActivityAt = time.Now()
+		if m.IsHibernated {
+			m, wakeCmd = m.wakeFromHibernation()
+		}
+		if key.Type != tea.KeyTab && key.Type != tea.KeyShiftTab {
+			m.Chat.IsCyclingCompletions = false
+		}
 	}
 
 	isScrollOnly := false
-	if k, ok := msg.(tea.KeyMsg); ok {
+	if isKey {
+		k := key
 		keyStr := k.String()
 		km := m.Keymap()
 		if keyStr == km.ScrollUp ||
@@ -51,11 +87,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Handle state-specific messages and key presses.
 	var handled bool
 	var newModel tea.Model
-	key, ok := msg.(tea.KeyMsg)
-	if ok {
+	if isKey {
 		newModel, cmd, handled = m.handleKeyPress(key)
 		if handled {
-			return newModel, cmd
+			return newModel, tea.Batch(wakeCmd, cmd)
 		}
 		m = newModel.(Model)
 	} else {
@@ -66,6 +101,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = newModel.(Model)
 	}
 
+	if wakeCmd != nil {
+		cmds = append(cmds, wakeCmd)
+	}
 	if cmd != nil {
 		cmds = append(cmds, cmd)
 	}

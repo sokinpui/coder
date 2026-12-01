@@ -3,7 +3,9 @@ package engine
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sokinpui/coder/internal/config"
@@ -16,6 +18,22 @@ const (
 	ModeChat  = "chat"
 	ModeAgent = "agent"
 )
+
+var (
+	sessionIDMu   sync.Mutex
+	lastSessionID int64
+)
+
+func NewSessionID() string {
+	sessionIDMu.Lock()
+	now := time.Now().UnixNano()
+	if now <= lastSessionID {
+		now = lastSessionID + 1
+	}
+	lastSessionID = now
+	sessionIDMu.Unlock()
+	return strconv.FormatInt(now, 10)
+}
 
 type SessionFactory func(cfg *config.Config, mode string, instruction string, contextFiles []string) (EngineSession, error)
 
@@ -105,6 +123,10 @@ type EngineSession interface {
 	GetReasoningEffort() string
 	SetReasoningEffort(effort string)
 	SetModel(model string)
+	GetQueuedPrompts() []string
+	SetQueuedPrompts(prompts []string)
+	ReleaseMemory()
+	Hibernate()
 
 	Submit(ctx context.Context, input string) (<-chan types.SessionEvent, error)
 	Cancel()

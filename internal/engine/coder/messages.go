@@ -11,27 +11,50 @@ import (
 )
 
 func (s *Session) GetMessages() []types.Message {
-	return s.messages
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	msgs := make([]types.Message, len(s.messages))
+	copy(msgs, s.messages)
+	return msgs
 }
 
 func (s *Session) AddMessages(msg ...types.Message) {
+	s.mu.Lock()
 	s.messages = append(s.messages, msg...)
+	s.hibernated = false
+	s.mu.Unlock()
 }
 
 func (s *Session) PrependMessages(msg ...types.Message) {
+	s.mu.Lock()
 	s.messages = append(msg, s.messages...)
+	s.mu.Unlock()
 }
 
 func (s *Session) ReplaceLastMessage(msg types.Message) {
+	s.mu.Lock()
 	if len(s.messages) > 0 {
 		s.messages[len(s.messages)-1] = msg
 	}
+	s.mu.Unlock()
+}
+
+func (s *Session) appendToLastAI(delta string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n := len(s.messages); n > 0 && s.messages[n-1].Type == types.AIMessage {
+		s.messages[n-1].Content += delta
+		return
+	}
+	s.messages = append(s.messages, types.Message{Type: types.AIMessage, Content: delta})
 }
 
 func (s *Session) DeleteMessages(indices []int) {
 	if len(indices) == 0 {
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	expanded := types.ExpandGroupIndices(s.messages, indices)
 	if len(expanded) == 0 {
@@ -72,6 +95,8 @@ func (s *Session) DeleteMessages(indices []int) {
 }
 
 func (s *Session) EditMessage(index int, newContent string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if index < 0 || index >= len(s.messages) {
 		return fmt.Errorf("index out of bounds: %d", index)
 	}

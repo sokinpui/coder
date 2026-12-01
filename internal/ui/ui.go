@@ -42,8 +42,15 @@ func Start(sess engine.EngineSession, prompt string) error {
 
 	// Save conversation on exit
 	if m, ok := finalModel.(*Manager); ok {
-		if m.Main != nil && m.Main.Session != nil {
-			_ = m.Main.Session.SaveConversation()
+		if m.Main != nil {
+			for _, s := range m.Main.ActiveSessions {
+				if s != nil {
+					_ = s.SaveConversation()
+				}
+			}
+			if m.Main.Session != nil {
+				_ = m.Main.Session.SaveConversation()
+			}
 		}
 	}
 	return nil

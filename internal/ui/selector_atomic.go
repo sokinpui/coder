@@ -459,6 +459,7 @@ func (m Model) branchFromMessage(currIdx int) (tea.Model, tea.Cmd) {
 
 	m.ActiveOverlay = overlayNone
 	m.Session = newSess
+	m.IsHibernated = false
 	m.ClearCache()
 	m.syncActiveQueue()
 	m.addActiveSession(newSess)
@@ -478,7 +479,7 @@ func (m Model) branchFromMessage(currIdx int) (tea.Model, tea.Cmd) {
 		textarea.Blink,
 		m.updateTokenCountCmd(),
 		m.renderUncachedCmd(),
-		saveConversationCmd(oldSess),
+		m.retireSessionCmd(oldSess),
 		saveConversationCmd(newSess),
 	)
 }

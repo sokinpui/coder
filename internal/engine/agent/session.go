@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,6 +38,8 @@ type Session struct {
 	Instruction     string
 	isStreaming     bool
 	cancelFunc      context.CancelFunc
+	queuedPrompts   []string
+	hibernated      bool
 }
 
 var _ commands.SessionController = (*Session)(nil)
@@ -47,14 +50,22 @@ func NewSession(cfg *config.Config) (*Session, error) {
 		return nil, fmt.Errorf("failed to init history manager: %w", err)
 	}
 
-	rt, err := NewAgentRuntime(cfg, nil)
+	var cfgCopy config.Config
+	if cfg != nil {
+		cfgCopy = *cfg
+		if cfg.Agent.Tools != nil {
+			cfgCopy.Agent.Tools = maps.Clone(cfg.Agent.Tools)
+		}
+	}
+
+	rt, err := NewAgentRuntime(&cfgCopy, nil)
 	if err != nil {
 		return nil, err
 	}
 
 	return &Session{
-		ID:             fmt.Sprintf("%d", time.Now().UnixNano()),
-		Config:         cfg,
+		ID:             engine.NewSessionID(),
+		Config:         &cfgCopy,
 		Runtime:        rt,
 		HistoryManager: hist,
 		Title:          "New Agent Session",
@@ -113,6 +124,7 @@ func (s *Session) AddMessages(msg ...types.Message) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Messages = append(s.Messages, msg...)
+	s.hibernated = false
 }
 
 func (s *Session) PrependMessages(msg ...types.Message) {
@@ -127,6 +139,43 @@ func (s *Session) ReplaceLastMessage(msg types.Message) {
 	if len(s.Messages) > 0 {
 		s.Messages[len(s.Messages)-1] = msg
 	}
+}
+
+func (s *Session) GetQueuedPrompts() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]string, len(s.queuedPrompts))
+	copy(out, s.queuedPrompts)
+	return out
+}
+
+func (s *Session) SetQueuedPrompts(prompts []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(prompts) == 0 {
+		s.queuedPrompts = nil
+		return
+	}
+	s.queuedPrompts = append([]string(nil), prompts...)
+}
+
+func (s *Session) ReleaseMemory() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.isStreaming {
+		return
+	}
+	types.StripTransientMediaData(s.Messages)
+}
+
+func (s *Session) Hibernate() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.isStreaming || s.HistoryFilename == "" {
+		return
+	}
+	s.Messages = nil
+	s.hibernated = true
 }
 
 func (s *Session) ReadAgentFiles(input string, rawPaths []string) (commands.CommandOutput, bool) {
@@ -233,6 +282,7 @@ func (s *Session) Compact(ctx context.Context) (engine.EngineSession, string, er
 	newSess.Title = fmt.Sprintf("compacted of %s", s.Title)
 	newSess.TitleGenerated = true
 	newSess.Instruction = s.Instruction
+	newSess.queuedPrompts = s.GetQueuedPrompts()
 
 	_ = newSess.SaveConversation()
 	return newSess, summary, nil
@@ -306,33 +356,59 @@ func (s *Session) PrepareMessages() []types.Message {
 }
 
 func (s *Session) SaveConversation() error {
-	if !s.HasChatHistory() && s.HistoryFilename == "" {
+	s.mu.Lock()
+	if s.hibernated {
+		s.mu.Unlock()
+		return nil
+	}
+	if !s.hasChatHistoryLocked() && s.HistoryFilename == "" && len(s.queuedPrompts) == 0 {
+		s.mu.Unlock()
 		return nil
 	}
 
-	s.mu.RLock()
-	if len(s.Messages) == 0 {
-		s.mu.RUnlock()
+	if len(s.Messages) == 0 && len(s.queuedPrompts) == 0 {
+		s.mu.Unlock()
 		return nil
 	}
 	msgsCopy := make([]types.Message, len(s.Messages))
 	copy(msgsCopy, s.Messages)
-	s.mu.RUnlock()
 
 	if s.HistoryFilename == "" {
-		s.HistoryFilename = fmt.Sprintf("%d", s.CreatedAt.Unix())
+		s.HistoryFilename = s.ID
 	}
+	queuedCopy := append([]string(nil), s.queuedPrompts...)
+	s.mu.Unlock()
 
 	wd, _ := os.Getwd()
 	data := &history.ConversationData{
-		Filename:   s.HistoryFilename,
-		Title:      s.Title,
-		Mode:       engine.ModeAgent,
-		CreatedAt:  s.CreatedAt,
-		Messages:   msgsCopy,
-		WorkingDir: wd,
+		Filename:        s.HistoryFilename,
+		Title:           s.Title,
+		Mode:            engine.ModeAgent,
+		CreatedAt:       s.CreatedAt,
+		Messages:        msgsCopy,
+		WorkingDir:      wd,
+		Instruction:     s.Instruction,
+		ModelCode:       s.Config.Agent.ModelCode,
+		ReasoningEffort: s.Config.Agent.ReasoningEffort,
+		QueuedPrompts:   queuedCopy,
 	}
 	return s.HistoryManager.SaveConversation(data)
+}
+
+func (s *Session) hasChatHistoryLocked() bool {
+	if s.HistoryFilename != "" {
+		return true
+	}
+	for _, msg := range s.Messages {
+		switch msg.Type {
+		case types.UserMessage, types.AIMessage, types.ImageMessage, types.ToolCallMessage, types.ToolResultMessage:
+			if msg.Type == types.AIMessage && strings.TrimSpace(msg.Content) == "" {
+				continue
+			}
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Session) LoadConversation(filename string) error {
@@ -347,7 +423,17 @@ func (s *Session) LoadConversation(filename string) error {
 	s.TitleGenerated = true
 	s.CreatedAt = metadata.CreatedAt
 	s.HistoryFilename = filename
+	s.Instruction = metadata.Instruction
+	s.queuedPrompts = append([]string(nil), metadata.QueuedPrompts...)
+	s.hibernated = false
 	s.mu.Unlock()
+
+	if metadata.ModelCode != "" {
+		s.SetModel(metadata.ModelCode)
+	}
+	if metadata.ReasoningEffort != "" {
+		s.SetReasoningEffort(metadata.ReasoningEffort)
+	}
 	return nil
 }
 

@@ -18,14 +18,20 @@ import (
 const historyDbName = ".coder/history.db"
 
 type Metadata struct {
-	Title            string
-	Mode             string
-	CreatedAt        time.Time
-	ModifiedAt       time.Time
-	ContextFiles     []string
-	ContextDocuments []string
-	Exclusions       []string
-	WorkingDir       string
+	Title             string
+	Mode              string
+	CreatedAt         time.Time
+	ModifiedAt        time.Time
+	ContextFiles      []string
+	ContextDocuments  []string
+	Exclusions        []string
+	WorkingDir        string
+	Instruction       string
+	ModelCode         string
+	ReasoningEffort   string
+	HasAppliedChanges bool
+	LastModifiedFiles []string
+	QueuedPrompts     []string
 }
 
 type ConversationInfo struct {
@@ -38,15 +44,21 @@ type ConversationInfo struct {
 }
 
 type ConversationData struct {
-	Filename         string
-	Title            string
-	Mode             string
-	CreatedAt        time.Time
-	Messages         []types.Message
-	ContextFiles     []string
-	ContextDocuments []string
-	Exclusions       []string
-	WorkingDir       string
+	Filename          string
+	Title             string
+	Mode              string
+	CreatedAt         time.Time
+	Messages          []types.Message
+	ContextFiles      []string
+	ContextDocuments  []string
+	Exclusions        []string
+	WorkingDir        string
+	Instruction       string
+	ModelCode         string
+	ReasoningEffort   string
+	HasAppliedChanges bool
+	LastModifiedFiles []string
+	QueuedPrompts     []string
 }
 
 type Manager struct {
@@ -112,7 +124,13 @@ func initSchema(db *sql.DB) error {
 		working_dir TEXT NOT NULL DEFAULT '',
 		context_files TEXT NOT NULL DEFAULT '[]',
 		context_documents TEXT NOT NULL DEFAULT '[]',
-		exclusions TEXT NOT NULL DEFAULT '[]'
+		exclusions TEXT NOT NULL DEFAULT '[]',
+		instruction TEXT NOT NULL DEFAULT '',
+		model_code TEXT NOT NULL DEFAULT '',
+		reasoning_effort TEXT NOT NULL DEFAULT '',
+		has_applied_changes INTEGER NOT NULL DEFAULT 0,
+		last_modified_files TEXT NOT NULL DEFAULT '[]',
+		queued_prompts TEXT NOT NULL DEFAULT '[]'
 	);
 
 	CREATE TABLE IF NOT EXISTS messages (
@@ -133,7 +151,18 @@ func initSchema(db *sql.DB) error {
 	`
 	_, err := db.Exec(schema)
 	if err == nil {
-		_, _ = db.Exec("ALTER TABLE messages ADD COLUMN group_id TEXT NOT NULL DEFAULT ''")
+		migrations := []string{
+			"ALTER TABLE messages ADD COLUMN group_id TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE sessions ADD COLUMN instruction TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE sessions ADD COLUMN model_code TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE sessions ADD COLUMN reasoning_effort TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE sessions ADD COLUMN has_applied_changes INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE sessions ADD COLUMN last_modified_files TEXT NOT NULL DEFAULT '[]'",
+			"ALTER TABLE sessions ADD COLUMN queued_prompts TEXT NOT NULL DEFAULT '[]'",
+		}
+		for _, stmt := range migrations {
+			_, _ = db.Exec(stmt)
+		}
 	}
 	return err
 }
@@ -175,6 +204,22 @@ func (m *Manager) SaveConversation(data *ConversationData) error {
 	if err != nil {
 		return err
 	}
+	lastModified := data.LastModifiedFiles
+	if lastModified == nil {
+		lastModified = []string{}
+	}
+	lastModifiedJSON, err := json.Marshal(lastModified)
+	if err != nil {
+		return err
+	}
+	queuedPrompts := data.QueuedPrompts
+	if queuedPrompts == nil {
+		queuedPrompts = []string{}
+	}
+	queuedPromptsJSON, err := json.Marshal(queuedPrompts)
+	if err != nil {
+		return err
+	}
 
 	now := time.Now()
 	tx, err := m.db.Begin()
@@ -184,8 +229,8 @@ func (m *Manager) SaveConversation(data *ConversationData) error {
 	defer tx.Rollback()
 
 	upsertSession := `
-	INSERT INTO sessions (id, title, mode, created_at, modified_at, working_dir, context_files, context_documents, exclusions)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	INSERT INTO sessions (id, title, mode, created_at, modified_at, working_dir, context_files, context_documents, exclusions, instruction, model_code, reasoning_effort, has_applied_changes, last_modified_files, queued_prompts)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET
 		title = excluded.title,
 		mode = excluded.mode,
@@ -193,8 +238,18 @@ func (m *Manager) SaveConversation(data *ConversationData) error {
 		working_dir = excluded.working_dir,
 		context_files = excluded.context_files,
 		context_documents = excluded.context_documents,
-		exclusions = excluded.exclusions;
+		exclusions = excluded.exclusions,
+		instruction = excluded.instruction,
+		model_code = excluded.model_code,
+		reasoning_effort = excluded.reasoning_effort,
+		has_applied_changes = excluded.has_applied_changes,
+		last_modified_files = excluded.last_modified_files,
+		queued_prompts = excluded.queued_prompts;
 	`
+	hasApplied := 0
+	if data.HasAppliedChanges {
+		hasApplied = 1
+	}
 	_, err = tx.Exec(
 		upsertSession,
 		data.Filename,
@@ -206,6 +261,12 @@ func (m *Manager) SaveConversation(data *ConversationData) error {
 		string(ctxFilesJSON),
 		string(ctxDocsJSON),
 		string(exclusionsJSON),
+		data.Instruction,
+		data.ModelCode,
+		data.ReasoningEffort,
+		hasApplied,
+		string(lastModifiedJSON),
+		string(queuedPromptsJSON),
 	)
 	if err != nil {
 		return err
@@ -273,7 +334,8 @@ func (m *Manager) LoadConversation(id string) (*Metadata, []types.Message, error
 	cleanID := strings.TrimSuffix(id, ".md")
 
 	row := m.db.QueryRow(`
-	SELECT id, title, mode, created_at, modified_at, working_dir, context_files, context_documents, exclusions
+	SELECT id, title, mode, created_at, modified_at, working_dir, context_files, context_documents, exclusions,
+		instruction, model_code, reasoning_effort, has_applied_changes, last_modified_files, queued_prompts
 	FROM sessions
 	WHERE id = ? OR id = ? OR id = ?
 	LIMIT 1
@@ -281,28 +343,41 @@ func (m *Manager) LoadConversation(id string) (*Metadata, []types.Message, error
 
 	var (
 		sessID, title, mode, workingDir, ctxFilesStr, ctxDocsStr, exclusionsStr string
+		instruction, modelCode, reasoningEffort, lastModifiedStr, queuedStr     string
+		hasAppliedChangesInt                                                    int
 		createdAt, modifiedAt                                                   time.Time
 	)
 
-	err := row.Scan(&sessID, &title, &mode, &createdAt, &modifiedAt, &workingDir, &ctxFilesStr, &ctxDocsStr, &exclusionsStr)
+	err := row.Scan(
+		&sessID, &title, &mode, &createdAt, &modifiedAt, &workingDir, &ctxFilesStr, &ctxDocsStr, &exclusionsStr,
+		&instruction, &modelCode, &reasoningEffort, &hasAppliedChangesInt, &lastModifiedStr, &queuedStr,
+	)
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not find session %s: %w", id, err)
 	}
 
-	var ctxFiles, ctxDocs, exclusions []string
+	var ctxFiles, ctxDocs, exclusions, lastModified, queuedPrompts []string
 	_ = json.Unmarshal([]byte(ctxFilesStr), &ctxFiles)
 	_ = json.Unmarshal([]byte(ctxDocsStr), &ctxDocs)
 	_ = json.Unmarshal([]byte(exclusionsStr), &exclusions)
+	_ = json.Unmarshal([]byte(lastModifiedStr), &lastModified)
+	_ = json.Unmarshal([]byte(queuedStr), &queuedPrompts)
 
 	metadata := &Metadata{
-		Title:            title,
-		Mode:             mode,
-		CreatedAt:        createdAt,
-		ModifiedAt:       modifiedAt,
-		ContextFiles:     ctxFiles,
-		ContextDocuments: ctxDocs,
-		Exclusions:       exclusions,
-		WorkingDir:       workingDir,
+		Title:             title,
+		Mode:              mode,
+		CreatedAt:         createdAt,
+		ModifiedAt:        modifiedAt,
+		ContextFiles:      ctxFiles,
+		ContextDocuments:  ctxDocs,
+		Exclusions:        exclusions,
+		WorkingDir:        workingDir,
+		Instruction:       instruction,
+		ModelCode:         modelCode,
+		ReasoningEffort:   reasoningEffort,
+		HasAppliedChanges: hasAppliedChangesInt != 0,
+		LastModifiedFiles: lastModified,
+		QueuedPrompts:     queuedPrompts,
 	}
 
 	rows, err := m.db.Query(`

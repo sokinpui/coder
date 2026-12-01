@@ -3,6 +3,7 @@ package coder
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/engine/history"
@@ -10,38 +11,67 @@ import (
 )
 
 func (s *Session) SaveConversation() error {
-	if !s.HasChatHistory() && s.historyFilename == "" {
+	s.mu.Lock()
+	if s.hibernated {
+		s.mu.Unlock()
+		return nil
+	}
+	if !s.hasChatHistoryLocked() && s.historyFilename == "" && len(s.queuedPrompts) == 0 {
+		s.mu.Unlock()
+		return nil
+	}
+	if len(s.messages) == 0 && s.historyFilename != "" && len(s.queuedPrompts) == 0 {
+		s.mu.Unlock()
 		return nil
 	}
 
 	if s.historyFilename == "" {
-		s.historyFilename = fmt.Sprintf("%d", s.createdAt.Unix())
+		s.historyFilename = s.ID
 	}
+
+	msgsCopy := make([]types.Message, len(s.messages))
+	copy(msgsCopy, s.messages)
+	ctxFilesCopy := append([]string(nil), s.contextFiles...)
+	exclusionsCopy := append([]string(nil), s.config.Coder.Context.Exclusions...)
+	lastModifiedCopy := append([]string(nil), s.lastModifiedFiles...)
+	queuedCopy := append([]string(nil), s.queuedPrompts...)
+	data := &history.ConversationData{
+		Filename:          s.historyFilename,
+		Title:             s.title,
+		Mode:              s.GetMode(),
+		CreatedAt:         s.createdAt,
+		Messages:          msgsCopy,
+		ContextFiles:      ctxFilesCopy,
+		Exclusions:        exclusionsCopy,
+		Instruction:       s.instruction,
+		ModelCode:         s.config.Coder.ModelCode,
+		ReasoningEffort:   s.config.Coder.ReasoningEffort,
+		HasAppliedChanges: s.hasAppliedChanges,
+		LastModifiedFiles: lastModifiedCopy,
+		QueuedPrompts:     queuedCopy,
+	}
+	s.mu.Unlock()
 
 	wd, err := os.Getwd()
 	if err != nil {
 		wd = ""
 	}
+	data.WorkingDir = wd
 
-	data := &history.ConversationData{
-		Filename:     s.historyFilename,
-		Title:        s.title,
-		Mode:         s.GetMode(),
-		CreatedAt:    s.createdAt,
-		Messages:     s.messages,
-		ContextFiles: s.contextFiles,
-		Exclusions:   s.config.Coder.Context.Exclusions,
-		WorkingDir:   wd,
-	}
 	return s.historyManager.SaveConversation(data)
 }
 
 func (s *Session) GetHistoryFilename() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.historyFilename
 }
 
 func (s *Session) LoadConversation(filename string) error {
-	if s.HasChatHistory() {
+	s.mu.RLock()
+	shouldSave := !s.hibernated && s.hasChatHistoryLocked()
+	s.mu.RUnlock()
+	if shouldSave {
 		_ = s.SaveConversation()
 	}
 
@@ -50,6 +80,7 @@ func (s *Session) LoadConversation(filename string) error {
 		return fmt.Errorf("failed to load conversation %s: %w", filename, err)
 	}
 
+	s.mu.Lock()
 	s.mode = engine.NormalizeMode(metadata.Mode)
 	s.messages = messages
 	s.title = metadata.Title
@@ -57,37 +88,57 @@ func (s *Session) LoadConversation(filename string) error {
 	s.createdAt = metadata.CreatedAt
 	s.historyFilename = filename
 	s.contextFiles = metadata.ContextFiles
+	s.instruction = metadata.Instruction
+	s.hasAppliedChanges = metadata.HasAppliedChanges
+	s.lastModifiedFiles = metadata.LastModifiedFiles
+	s.queuedPrompts = append([]string(nil), metadata.QueuedPrompts...)
+	s.projectSourceFiles = nil
+	s.contextLoadedAt = time.Time{}
+	s.hibernated = false
+	s.mu.Unlock()
 
-	return s.LoadContext()
+	if metadata.ModelCode != "" {
+		s.SetModel(metadata.ModelCode)
+	}
+	if metadata.ReasoningEffort != "" {
+		s.SetReasoningEffort(metadata.ReasoningEffort)
+	}
+
+	return nil
 }
 
 func (s *Session) Branch(endMessageIndex int) (engine.EngineSession, error) {
+	s.mu.RLock()
 	if endMessageIndex < 0 || endMessageIndex >= len(s.messages) {
+		s.mu.RUnlock()
 		return nil, fmt.Errorf("invalid index for branching: %d", endMessageIndex)
 	}
 
-	messagesToKeep := s.messages[:endMessageIndex+1]
+	messagesToKeep := append([]types.Message(nil), s.messages[:endMessageIndex+1]...)
+	mode := s.mode
+	instruction := s.instruction
+	contextFiles := append([]string(nil), s.contextFiles...)
+	title := s.title
+	s.mu.RUnlock()
 
-	newSess, err := NewWithMessages(s.config, messagesToKeep, s.mode, s.instruction, s.contextFiles)
+	newSess, err := NewWithMessages(s.config, messagesToKeep, mode, instruction, contextFiles)
 	if err != nil {
 		return nil, err
 	}
-	newSess.title = fmt.Sprintf("branch of %s", s.title)
+	newSess.title = fmt.Sprintf("branch of %s", title)
 	newSess.titleGenerated = true
-
-	if err := newSess.LoadContext(); err != nil {
-		return nil, fmt.Errorf("failed to load context for branched session: %w", err)
-	}
 
 	return newSess, nil
 }
 
 func (s *Session) RegenerateFrom(messageIndex int) types.Event {
+	s.mu.Lock()
 	if messageIndex < 0 || messageIndex >= len(s.messages) {
 		s.messages = append(s.messages, types.Message{
 			Type:    types.CommandErrorResultMessage,
 			Content: "Invalid index for regeneration.",
 		})
+		s.mu.Unlock()
 		return types.Event{Type: types.MessagesUpdated}
 	}
 	if !s.messages[messageIndex].Type.IsRegeneratable() {
@@ -95,9 +146,12 @@ func (s *Session) RegenerateFrom(messageIndex int) types.Event {
 			Type:    types.CommandErrorResultMessage,
 			Content: "Invalid index for regeneration.",
 		})
+		s.mu.Unlock()
 		return types.Event{Type: types.MessagesUpdated}
 	}
 
 	s.messages = s.messages[:messageIndex+1]
+	s.hibernated = false
+	s.mu.Unlock()
 	return s.StartGeneration()
 }

@@ -54,6 +54,7 @@ func (m Model) newSession(mode string) (Model, tea.Cmd) {
 
 	m.ActiveOverlay = overlayNone
 	m.Session = newSess
+	m.IsHibernated = false
 	m.ClearCache()
 	m.addActiveSession(newSess)
 	m.AvailableCommands = newSess.GetSupportedCommands()
@@ -82,7 +83,7 @@ func (m Model) newSession(mode string) (Model, tea.Cmd) {
 	m.Chat.Viewport.SetContent(m.renderConversation())
 	m = m.updateLayout()
 
-	return m, tea.Batch(loadInitialContextCmd(m.Session), saveConversationCmd(oldSess), m.renderUncachedCmd())
+	return m, tea.Batch(m.retireSessionCmd(oldSess), m.updateTokenCountCmd(), m.renderUncachedCmd())
 }
 
 func (m Model) handleSubmit() (tea.Model, tea.Cmd) {

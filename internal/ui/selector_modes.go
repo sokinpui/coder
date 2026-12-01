@@ -355,6 +355,8 @@ func (m Model) refreshHistorySelectorItems() Model {
 		marker := ""
 		if sess.GetID() == m.Session.GetID() {
 			marker = "*"
+		} else if sess.IsStreaming() {
+			marker = "[running]"
 		}
 		items = append(items, SelectorItem{
 			ID:          sess.GetID(),

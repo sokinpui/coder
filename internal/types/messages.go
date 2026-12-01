@@ -459,3 +459,18 @@ func AssemblePrompt(messages []Message, defaultInstruction string, pdfMode ...st
 	systemInstruction := strings.Join(instructions, "\n\n")
 	return systemInstruction, chatMessages
 }
+
+func StripTransientMediaData(msgs []Message) {
+	for i := range msgs {
+		switch msgs[i].Type {
+		case ImageMessage:
+			if msgs[i].Content != "" {
+				msgs[i].Data = nil
+			}
+		case PDFMessage:
+			if meta, ok := ParsePDFMetadata(msgs[i].Content); ok && meta.Path != "" {
+				msgs[i].Data = nil
+			}
+		}
+	}
+}

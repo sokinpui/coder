@@ -13,6 +13,12 @@ import (
 )
 
 func (s *Session) NeedsContextReload() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.needsContextReloadLocked()
+}
+
+func (s *Session) needsContextReloadLocked() bool {
 	if len(s.projectSourceFiles) == 0 && len(s.contextFiles) > 0 {
 		return true
 	}
@@ -30,37 +36,56 @@ func (s *Session) NeedsContextReload() bool {
 }
 
 func (s *Session) LoadContext() error {
-	if !s.NeedsContextReload() {
+	s.mu.RLock()
+	needs := s.needsContextReloadLocked()
+	contextFiles := append([]string(nil), s.contextFiles...)
+	s.mu.RUnlock()
+
+	if !needs {
 		return nil
 	}
 
-	if len(s.contextFiles) == 0 {
+	if len(contextFiles) == 0 {
+		s.mu.Lock()
 		s.projectSourceFiles = nil
 		s.contextLoadedAt = time.Now()
+		s.mu.Unlock()
 		return nil
 	}
 
-	files, err := source.LoadProjectSourceFiles(s.contextFiles)
+	files, err := source.LoadProjectSourceFiles(contextFiles)
 	if err != nil {
 		return fmt.Errorf("failed to load project source: %w", err)
 	}
 
+	s.mu.Lock()
 	if len(files) == 0 {
 		s.projectSourceFiles = nil
 		s.contextLoadedAt = time.Now()
+		s.mu.Unlock()
 		return nil
 	}
 	s.projectSourceFiles = files
 	s.contextLoadedAt = time.Now()
+	s.mu.Unlock()
 	return nil
 }
 
 func (s *Session) BuildPrompt(messages []types.Message) []types.Message {
+	s.mu.RLock()
+	mode := s.mode
+	instruction := s.instruction
+	projectSourceFiles := append([]string(nil), s.projectSourceFiles...)
+	s.mu.RUnlock()
+	return buildPromptFrom(mode, instruction, projectSourceFiles, messages)
+}
+
+func buildPromptFrom(mode, instruction string, projectSourceFiles []string, messages []types.Message) []types.Message {
 	var result []types.Message
 
-	switch s.mode {
+	switch mode {
 	case engine.ModeCoder:
-		instr := s.instruction
+		instr := instruction
 		if instr == "" {
 			instr = coderprompt.Instructions
 		}
@@ -68,21 +93,21 @@ func (s *Session) BuildPrompt(messages []types.Message) []types.Message {
 		if dirInfo := project.DirInfo(); dirInfo != "" {
 			result = append(result, types.Message{Type: types.DirectoryMessage, Content: dirInfo})
 		}
-		if len(s.projectSourceFiles) > 0 {
+		if len(projectSourceFiles) > 0 {
 			result = append(result, types.Message{Type: types.SourceCodeMessage, Content: coderprompt.ProjectSourceCodeHeader})
-			for _, fileContent := range s.projectSourceFiles {
+			for _, fileContent := range projectSourceFiles {
 				result = append(result, types.Message{Type: types.SourceCodeMessage, Content: fileContent})
 			}
 		}
 	case engine.ModeChat:
-		instr := s.instruction
+		instr := instruction
 		if instr == "" {
 			instr = coderprompt.ChatInstructions
 		}
 		result = append(result, types.Message{Type: types.InstructionMessage, Content: instr})
-		if len(s.projectSourceFiles) > 0 {
+		if len(projectSourceFiles) > 0 {
 			result = append(result, types.Message{Type: types.SourceCodeMessage, Content: coderprompt.ProjectSourceCodeHeader})
-			for _, fileContent := range s.projectSourceFiles {
+			for _, fileContent := range projectSourceFiles {
 				result = append(result, types.Message{Type: types.SourceCodeMessage, Content: fileContent})
 			}
 		}

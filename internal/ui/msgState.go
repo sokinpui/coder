@@ -82,11 +82,12 @@ type (
 		originalContent string
 		err             error
 	}
-	fileEditorFinishedMsg struct {
-		err error
+	fileEditorFinishedMsg struct{ err error }
+	clearStatusBarMsg     struct{}
+	titleGeneratedMsg     struct {
+		sessID string
+		title  string
 	}
-	clearStatusBarMsg    struct{}
-	titleGeneratedMsg    struct{ title string }
 	animateTitleTickMsg  struct{}
 	historyListResultMsg struct {
 		items []history.ConversationInfo
@@ -108,8 +109,15 @@ type (
 		summary string
 		err     error
 	}
-	pasteResultMsg   = PasteResultMsg
-	shellFinishedMsg struct {
+	sessionSavedMsg struct {
+		sessID string
+		evict  bool
+		err    error
+	}
+	idleCheckTickMsg    struct{}
+	osMemoryReleasedMsg struct{}
+	pasteResultMsg      = PasteResultMsg
+	shellFinishedMsg    struct {
 		cmdStr string
 		output string
 		err    error
