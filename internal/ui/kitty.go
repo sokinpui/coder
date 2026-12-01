@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"container/list"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -28,6 +29,8 @@ const (
 	minKittyImageID  = 16
 	maxKittyImageID  = 255
 	kittyIDCount     = maxKittyImageID - minKittyImageID + 1
+	maxCachedImages  = 48
+	maxCachedBytes   = 24 * 1024 * 1024
 )
 
 var kittyDiacritics = []rune{
@@ -96,9 +99,88 @@ type cachedImage struct {
 	failed   bool
 }
 
+type kittyImageCache struct {
+	mu         sync.Mutex
+	entries    map[string]*list.Element
+	order      *list.List
+	curBytes   int64
+	maxEntries int
+	maxBytes   int64
+}
+
+func newKittyImageCache(maxEntries int, maxBytes int64) *kittyImageCache {
+	return &kittyImageCache{
+		entries:    make(map[string]*list.Element),
+		order:      list.New(),
+		maxEntries: maxEntries,
+		maxBytes:   maxBytes,
+	}
+}
+
+func (c *kittyImageCache) get(key string) (*cachedImage, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.entries[key]
+	if !ok {
+		return nil, false
+	}
+	c.order.MoveToFront(el)
+	return el.Value.(*cachedImage), true
+}
+
+func (c *kittyImageCache) has(key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.entries[key]
+	return ok
+}
+
+func (c *kittyImageCache) putLocked(key string, img *cachedImage) []int {
+	if el, ok := c.entries[key]; ok {
+		old := el.Value.(*cachedImage)
+		c.curBytes -= int64(len(old.pngData))
+		el.Value = img
+		c.curBytes += int64(len(img.pngData))
+		c.order.MoveToFront(el)
+	} else {
+		c.entries[key] = c.order.PushFront(img)
+		c.curBytes += int64(len(img.pngData))
+	}
+
+	var evictedIDs []int
+	for len(c.entries) > c.maxEntries || (c.curBytes > c.maxBytes && c.order.Len() > 1) {
+		back := c.order.Back()
+		if back == nil {
+			break
+		}
+		c.order.Remove(back)
+		evicted := back.Value.(*cachedImage)
+		delete(c.entries, evicted.cacheKey)
+		c.curBytes -= int64(len(evicted.pngData))
+		if !evicted.failed && evicted.imageID > 0 {
+			evictedIDs = append(evictedIDs, evicted.imageID)
+		}
+	}
+	return evictedIDs
+}
+
+func (c *kittyImageCache) markFailed(key string) {
+	c.mu.Lock()
+	evictedIDs := c.putLocked(key, &cachedImage{cacheKey: key, failed: true})
+	c.mu.Unlock()
+	deleteKittyImageIDs(evictedIDs)
+}
+
+func (c *kittyImageCache) clear() {
+	c.mu.Lock()
+	c.entries = make(map[string]*list.Element)
+	c.order.Init()
+	c.curBytes = 0
+	c.mu.Unlock()
+}
+
 var (
-	imgCacheMu         sync.RWMutex
-	imgCache           = make(map[string]*cachedImage)
+	imgCache           = newKittyImageCache(maxCachedImages, maxCachedBytes)
 	placementMu        sync.Mutex
 	uploadedPlacements = make(map[int]string)
 	termWriteMu        sync.Mutex
@@ -142,10 +224,7 @@ func IsKittyImageCached(cacheKey string) bool {
 	if cacheKey == "" {
 		return false
 	}
-	imgCacheMu.RLock()
-	_, ok := imgCache[cacheKey]
-	imgCacheMu.RUnlock()
-	return ok
+	return imgCache.has(cacheKey)
 }
 
 func ProcessKittyImageMessage(msg types.Message) bool {
@@ -158,15 +237,11 @@ func ProcessKittyImageMessage(msg types.Message) bool {
 	}
 	data, err := getImageBytes(msg)
 	if err != nil || len(data) == 0 {
-		imgCacheMu.Lock()
-		imgCache[cacheKey] = &cachedImage{cacheKey: cacheKey, failed: true}
-		imgCacheMu.Unlock()
+		imgCache.markFailed(cacheKey)
 		return false
 	}
 	if _, err := getOrProcessImage(data, cacheKey); err != nil {
-		imgCacheMu.Lock()
-		imgCache[cacheKey] = &cachedImage{cacheKey: cacheKey, failed: true}
-		imgCacheMu.Unlock()
+		imgCache.markFailed(cacheKey)
 		return false
 	}
 	return true
@@ -181,15 +256,11 @@ func ProcessKittyImageFile(filePath string) bool {
 	}
 	data, err := os.ReadFile(filePath)
 	if err != nil || len(data) == 0 {
-		imgCacheMu.Lock()
-		imgCache[filePath] = &cachedImage{cacheKey: filePath, failed: true}
-		imgCacheMu.Unlock()
+		imgCache.markFailed(filePath)
 		return false
 	}
 	if _, err := getOrProcessImage(data, filePath); err != nil {
-		imgCacheMu.Lock()
-		imgCache[filePath] = &cachedImage{cacheKey: filePath, failed: true}
-		imgCacheMu.Unlock()
+		imgCache.markFailed(filePath)
 		return false
 	}
 	return true
@@ -200,9 +271,7 @@ func RenderKittyImageMessageCached(msg types.Message, viewportWidth int) (string
 	if cacheKey == "" {
 		return "", false
 	}
-	imgCacheMu.RLock()
-	cached, ok := imgCache[cacheKey]
-	imgCacheMu.RUnlock()
+	cached, ok := imgCache.get(cacheKey)
 	if !ok || cached.failed {
 		return "", false
 	}
@@ -218,9 +287,7 @@ func RenderKittyPDFCached(msg types.Message, viewportWidth int) (string, bool) {
 	if cacheKey == "" {
 		return "", false
 	}
-	imgCacheMu.RLock()
-	cached, ok := imgCache[cacheKey]
-	imgCacheMu.RUnlock()
+	cached, ok := imgCache.get(cacheKey)
 	if !ok || cached.failed {
 		return "", false
 	}
@@ -235,9 +302,7 @@ func EnsureKittyImageUploaded(cacheKey string, viewportWidth int) {
 	if cacheKey == "" {
 		return
 	}
-	imgCacheMu.RLock()
-	img, ok := imgCache[cacheKey]
-	imgCacheMu.RUnlock()
+	img, ok := imgCache.get(cacheKey)
 	if !ok || img.failed || len(img.pngData) == 0 {
 		return
 	}
@@ -255,9 +320,7 @@ func EnsureKittyImageUploaded(cacheKey string, viewportWidth int) {
 func RenderKittyImageMessage(msg types.Message, viewportWidth int) (string, bool) {
 	cacheKey := ImageMessageCacheKey(msg)
 	if cacheKey != "" {
-		imgCacheMu.RLock()
-		cached, ok := imgCache[cacheKey]
-		imgCacheMu.RUnlock()
+		cached, ok := imgCache.get(cacheKey)
 		if ok {
 			if cached.failed {
 				return "", false
@@ -282,9 +345,7 @@ func RenderKittyImageMessage(msg types.Message, viewportWidth int) (string, bool
 }
 
 func RenderKittyImageFile(filePath, title string, viewportWidth int) (string, bool) {
-	imgCacheMu.RLock()
-	cached, ok := imgCache[filePath]
-	imgCacheMu.RUnlock()
+	cached, ok := imgCache.get(filePath)
 	if ok {
 		if cached.failed {
 			return "", false
@@ -323,21 +384,20 @@ func getOrProcessImage(data []byte, cacheKey ...string) (*cachedImage, error) {
 		key = hex.EncodeToString(h[:])
 	}
 
-	imgCacheMu.RLock()
-	if cached, ok := imgCache[key]; ok && !cached.failed {
-		imgCacheMu.RUnlock()
+	if cached, ok := imgCache.get(key); ok && !cached.failed {
 		return cached, nil
 	}
-	imgCacheMu.RUnlock()
 
 	pngData, width, height, err := ensurePNG(data)
 	if err != nil {
 		return nil, err
 	}
 
-	imgCacheMu.Lock()
-	if cached, ok := imgCache[key]; ok && !cached.failed {
-		imgCacheMu.Unlock()
+	imgCache.mu.Lock()
+	if el, ok := imgCache.entries[key]; ok && !el.Value.(*cachedImage).failed {
+		cached := el.Value.(*cachedImage)
+		imgCache.order.MoveToFront(el)
+		imgCache.mu.Unlock()
 		return cached, nil
 	}
 
@@ -346,11 +406,12 @@ func getOrProcessImage(data []byte, cacheKey ...string) (*cachedImage, error) {
 		pngData:  pngData,
 		width:    width,
 		height:   height,
-		imageID:  allocateImageIDLocked(pngData),
+		imageID:  imgCache.allocateImageIDLocked(pngData),
 	}
 
-	imgCache[key] = img
-	imgCacheMu.Unlock()
+	evictedIDs := imgCache.putLocked(key, img)
+	imgCache.mu.Unlock()
+	deleteKittyImageIDs(evictedIDs)
 	return img, nil
 }
 
@@ -441,9 +502,10 @@ func fnvHash(data []byte) uint32 {
 	return h
 }
 
-func allocateImageIDLocked(data []byte) int {
-	used := make(map[int]struct{}, len(imgCache))
-	for _, cached := range imgCache {
+func (c *kittyImageCache) allocateImageIDLocked(data []byte) int {
+	used := make(map[int]struct{}, len(c.entries))
+	for _, el := range c.entries {
+		cached := el.Value.(*cachedImage)
 		if cached != nil && !cached.failed && cached.imageID > 0 {
 			used[cached.imageID] = struct{}{}
 		}
@@ -761,4 +823,25 @@ func ClearKittyGraphics() {
 
 	seq := wrapTmux("\x1b_Ga=d,d=A\x1b\\")
 	writeTerminalSequence(seq)
+}
+
+func ClearKittyImageCache() {
+	imgCache.clear()
+	ClearKittyGraphics()
+}
+
+func deleteKittyImageIDs(ids []int) {
+	if len(ids) == 0 {
+		return
+	}
+	placementMu.Lock()
+	var out strings.Builder
+	for _, id := range ids {
+		if _, exists := uploadedPlacements[id]; exists {
+			delete(uploadedPlacements, id)
+			out.WriteString(wrapTmux(fmt.Sprintf("\x1b_Ga=d,d=i,i=%d,q=2\x1b\\", id)))
+		}
+	}
+	placementMu.Unlock()
+	writeTerminalSequence(out.String())
 }

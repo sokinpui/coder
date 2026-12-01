@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -19,8 +20,10 @@ import (
 )
 
 const (
-	ModeNative = config.PDFModeNative
-	ModeImage  = config.PDFModeImage
+	ModeNative        = config.PDFModeNative
+	ModeImage         = config.PDFModeImage
+	maxPageCacheDocs  = 16
+	maxPageCacheBytes = 64 * 1024 * 1024
 )
 
 type contextKey struct{}
@@ -63,19 +66,113 @@ func NormalizeMode(mode string) string {
 	return config.NormalizePDFMode(mode)
 }
 
-var (
-	pageCacheMu sync.RWMutex
-	pageCache   = make(map[string][]types.PDFPage)
-)
+type pdfCacheEntry struct {
+	key   string
+	pages []types.PDFPage
+	size  int64
+}
+
+type pdfPageCache struct {
+	mu         sync.Mutex
+	entries    map[string]*list.Element
+	order      *list.List
+	curBytes   int64
+	maxEntries int
+	maxBytes   int64
+}
+
+func newPDFPageCache(maxEntries int, maxBytes int64) *pdfPageCache {
+	return &pdfPageCache{
+		entries:    make(map[string]*list.Element),
+		order:      list.New(),
+		maxEntries: maxEntries,
+		maxBytes:   maxBytes,
+	}
+}
+
+func (c *pdfPageCache) get(key string) ([]types.PDFPage, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.entries[key]
+	if !ok {
+		return nil, false
+	}
+	c.order.MoveToFront(el)
+	return el.Value.(*pdfCacheEntry).pages, true
+}
+
+func (c *pdfPageCache) put(key string, pages []types.PDFPage) {
+	if key == "" || len(pages) == 0 {
+		return
+	}
+	var size int64
+	for _, p := range pages {
+		size += int64(len(p.Data))
+	}
+	if size > c.maxBytes {
+		return
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if el, ok := c.entries[key]; ok {
+		old := el.Value.(*pdfCacheEntry)
+		c.curBytes -= old.size
+		old.pages = pages
+		old.size = size
+		c.curBytes += size
+		c.order.MoveToFront(el)
+	} else {
+		entry := &pdfCacheEntry{key: key, pages: pages, size: size}
+		c.entries[key] = c.order.PushFront(entry)
+		c.curBytes += size
+	}
+
+	for len(c.entries) > c.maxEntries || (c.curBytes > c.maxBytes && c.order.Len() > 1) {
+		back := c.order.Back()
+		if back == nil {
+			break
+		}
+		c.order.Remove(back)
+		evicted := back.Value.(*pdfCacheEntry)
+		delete(c.entries, evicted.key)
+		c.curBytes -= evicted.size
+	}
+}
+
+func (c *pdfPageCache) evict(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.entries[key]
+	if !ok {
+		return
+	}
+	c.order.Remove(el)
+	c.curBytes -= el.Value.(*pdfCacheEntry).size
+	delete(c.entries, key)
+}
+
+func (c *pdfPageCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.entries = make(map[string]*list.Element)
+	c.order.Init()
+	c.curBytes = 0
+}
+
+var pageCache = newPDFPageCache(maxPageCacheDocs, maxPageCacheBytes)
 
 func init() {
 	types.RegisterPDFResolver(ResolvePDF)
 }
 
 func EvictCache(cacheDir string) {
-	pageCacheMu.Lock()
-	delete(pageCache, cacheDir)
-	pageCacheMu.Unlock()
+	pageCache.evict(cacheDir)
+}
+
+func ClearPageCache() {
+	pageCache.clear()
 }
 
 func ResolvePDF(msg types.Message, mode string) types.PDFResolved {
@@ -127,16 +224,7 @@ func GetPages(meta types.PDFMetadata) []types.PDFPage {
 		return nil
 	}
 
-	pageCacheMu.RLock()
-	if cached, found := pageCache[meta.CacheDir]; found && len(cached) > 0 {
-		pageCacheMu.RUnlock()
-		return cached
-	}
-	pageCacheMu.RUnlock()
-
-	pageCacheMu.Lock()
-	defer pageCacheMu.Unlock()
-	if cached, found := pageCache[meta.CacheDir]; found && len(cached) > 0 {
+	if cached, found := pageCache.get(meta.CacheDir); found && len(cached) > 0 {
 		return cached
 	}
 
@@ -166,7 +254,7 @@ func GetPages(meta types.PDFMetadata) []types.PDFPage {
 	}
 
 	if len(pages) > 0 {
-		pageCache[meta.CacheDir] = pages
+		pageCache.put(meta.CacheDir, pages)
 	}
 	return pages
 }
@@ -260,9 +348,7 @@ func RenderPDF(sessionID, pdfPath, pagesSpec string) (types.Message, error) {
 	}
 
 	meta, pdfPages := buildRenderMetadata(repoRoot, absPath, pdfPath, pagesSpec, cacheRelDir, info.Size(), res.Pages)
-	pageCacheMu.Lock()
-	pageCache[cacheRelDir] = pdfPages
-	pageCacheMu.Unlock()
+	pageCache.put(cacheRelDir, pdfPages)
 
 	saveMetadata(cacheAbsDir, meta)
 	return createPDFMessage(meta)

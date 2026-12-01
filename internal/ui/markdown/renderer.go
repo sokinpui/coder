@@ -23,9 +23,12 @@ type poolKey struct {
 	isDark bool
 }
 
+const maxRendererPools = 4
+
 var (
-	poolMu sync.RWMutex
-	pools  = make(map[poolKey]*sync.Pool)
+	poolMu    sync.RWMutex
+	pools     = make(map[poolKey]*sync.Pool)
+	poolOrder []poolKey
 )
 
 func getRendererPool(width int) *sync.Pool {
@@ -66,7 +69,13 @@ func getRendererPool(width int) *sync.Pool {
 			return tr
 		},
 	}
+	if len(poolOrder) >= maxRendererPools {
+		evictKey := poolOrder[0]
+		poolOrder = poolOrder[1:]
+		delete(pools, evictKey)
+	}
 	pools[key] = p
+	poolOrder = append(poolOrder, key)
 	return p
 }
 

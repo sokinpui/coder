@@ -5,6 +5,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/sokinpui/coder/internal/engine"
+	"github.com/sokinpui/coder/pkg/pti"
 )
 
 func Start(sess engine.EngineSession, prompt string) error {
@@ -33,6 +34,7 @@ func Start(sess engine.EngineSession, prompt string) error {
 	filter.SetSender(p.Send)
 
 	defer ClearKittyGraphics()
+	defer pti.ClosePool()
 
 	// Save conversation on exit
 	finalModel, err := p.Run()

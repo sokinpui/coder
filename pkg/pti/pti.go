@@ -20,7 +20,11 @@ import (
 	"github.com/tetratelabs/wazero"
 )
 
-const DefaultDPI = 150.0
+const (
+	DefaultDPI             = 150.0
+	maxPoolWorkers         = 4
+	defaultPoolIdleTimeout = 30 * time.Second
+)
 
 type Options struct {
 	DPI       float64
@@ -44,15 +48,17 @@ type Result struct {
 }
 
 var (
-	poolMu     sync.Mutex
-	sharedPool pdfium.Pool
-	compCache  wazero.CompilationCache
+	poolMu         sync.Mutex
+	sharedPool     pdfium.Pool
+	compCache      wazero.CompilationCache
+	activeConverts int
+	poolIdleTimer  *time.Timer
 )
 
 func maxWorkers() int {
 	workers := runtime.NumCPU()
-	if workers > 8 {
-		return 8
+	if workers > maxPoolWorkers {
+		return maxPoolWorkers
 	}
 	if workers < 1 {
 		return 1
@@ -60,12 +66,28 @@ func maxWorkers() int {
 	return workers
 }
 
-func getPool() (pdfium.Pool, error) {
+func acquirePool() (pdfium.Pool, error) {
 	poolMu.Lock()
 	defer poolMu.Unlock()
 
+	if poolIdleTimer != nil {
+		poolIdleTimer.Stop()
+		poolIdleTimer = nil
+	}
+
+	if sharedPool == nil {
+		if err := initPoolLocked(); err != nil {
+			return nil, err
+		}
+	}
+
+	activeConverts++
+	return sharedPool, nil
+}
+
+func initPoolLocked() error {
 	if sharedPool != nil {
-		return sharedPool, nil
+		return nil
 	}
 
 	runtimeConfig := wazero.NewRuntimeConfig()
@@ -87,17 +109,51 @@ func getPool() (pdfium.Pool, error) {
 		MaxTotal:      workers,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to initialize PDFium WASM pool: %w", err)
+		return fmt.Errorf("failed to initialize PDFium WASM pool: %w", err)
 	}
 
 	sharedPool = pool
-	return sharedPool, nil
+	return nil
+}
+
+func releasePool() {
+	poolMu.Lock()
+	defer poolMu.Unlock()
+
+	if activeConverts > 0 {
+		activeConverts--
+	}
+	if activeConverts > 0 || sharedPool == nil {
+		return
+	}
+
+	if poolIdleTimer != nil {
+		poolIdleTimer.Stop()
+	}
+	poolIdleTimer = time.AfterFunc(defaultPoolIdleTimeout, func() {
+		poolMu.Lock()
+		defer poolMu.Unlock()
+		if activeConverts == 0 {
+			_ = closePoolLocked()
+		}
+	})
 }
 
 func ClosePool() error {
 	poolMu.Lock()
 	defer poolMu.Unlock()
 
+	if poolIdleTimer != nil {
+		poolIdleTimer.Stop()
+		poolIdleTimer = nil
+	}
+	if activeConverts > 0 {
+		return nil
+	}
+	return closePoolLocked()
+}
+
+func closePoolLocked() error {
 	var err error
 	if sharedPool != nil {
 		err = sharedPool.Close()
@@ -120,10 +176,11 @@ func Convert(docPath string, opts Options) (*Result, error) {
 		return nil, err
 	}
 
-	pool, err := getPool()
+	pool, err := acquirePool()
 	if err != nil {
 		return nil, err
 	}
+	defer releasePool()
 
 	instance, err := pool.GetInstance(time.Second * 30)
 	if err != nil {
@@ -217,9 +274,7 @@ func Convert(docPath string, opts Options) (*Result, error) {
 
 			var buf bytes.Buffer
 			encodeErr := encoder.Encode(&buf, pageRender.Result.Image)
-			if pageRender.Cleanup != nil {
-				pageRender.Cleanup()
-			}
+			pageRender.Cleanup()
 			if encodeErr != nil {
 				setErr(fmt.Errorf("failed to encode PNG for page %d: %w", pageNum, encodeErr))
 				return

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/sokinpui/coder/internal/engine"
+	"github.com/sokinpui/coder/internal/engine/source"
 	"github.com/sokinpui/coder/internal/types"
 )
 
@@ -22,6 +23,7 @@ func clearContextCmd(args string, s SessionController) (CommandOutput, bool) {
 	}
 
 	ctxCtrl.SetContextFiles([]string{})
+	source.ClearCache()
 
 	if err := ctxCtrl.LoadContext(); err != nil {
 		msg := fmt.Sprintf("Project context cleared, but failed to reload context: %v", err)

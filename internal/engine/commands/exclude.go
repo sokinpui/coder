@@ -40,6 +40,7 @@ func excludeCmd(args string, s SessionController) (CommandOutput, bool) {
 
 	newFiles, removedFiles := source.Exclude(ctxCtrl.GetContextFiles(), paths)
 	removedCount := len(removedFiles)
+	source.EvictCache(removedFiles)
 
 	ctxCtrl.SetContextFiles(newFiles)
 

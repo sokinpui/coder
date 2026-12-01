@@ -10,9 +10,12 @@ import (
 
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/engine/commands"
+	"github.com/sokinpui/coder/internal/engine/pdf"
+	"github.com/sokinpui/coder/internal/engine/source"
 	"github.com/sokinpui/coder/internal/project"
 	"github.com/sokinpui/coder/internal/types"
 	"github.com/sokinpui/coder/internal/ui/markdown"
+	"github.com/sokinpui/coder/pkg/pti"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
@@ -579,6 +582,8 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			} else {
 				m.Session.ReleaseMemory()
 				m.ClearCache()
+				releaseGlobalCaches()
+				return m, tea.Batch(idleCheckTickCmd(), releaseOSMemoryCmd()), true
 			}
 		}
 		return m, idleCheckTickCmd(), true
@@ -892,6 +897,8 @@ func (m Model) hibernateForegroundSession() Model {
 	m.Session.Hibernate()
 	m.IsHibernated = true
 	m.ClearCache()
+	ClearKittyImageCache()
+	releaseGlobalCaches()
 	m.Chat.RenderedLines = nil
 	m.Chat.LineMetas = nil
 	m.Chat.MessageLineOffsets = nil
@@ -899,6 +906,12 @@ func (m Model) hibernateForegroundSession() Model {
 	m.Chat.Viewport.SetContent(ToolMutedStyle.Render("  Session hibernated after inactivity to save memory. Press any key to restore."))
 	m.Chat.Viewport.GotoTop()
 	return m
+}
+
+func releaseGlobalCaches() {
+	pdf.ClearPageCache()
+	source.ClearCache()
+	_ = pti.ClosePool()
 }
 
 func (m Model) wakeFromHibernation() (Model, tea.Cmd) {
