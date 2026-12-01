@@ -90,7 +90,7 @@ func (m Model) handleWheelScroll(lines int) (tea.Model, tea.Cmd) {
 		if m.Chat.Selection.Active {
 			m.Chat.Viewport.SetContent(m.applySelectionToLines(m.Chat.RenderedLines))
 		}
-		return m, nil
+		return m, m.renderUncachedVisibleMediaCmd()
 	}
 
 	if m.Chat.Viewport.AtBottom() {
@@ -104,7 +104,7 @@ func (m Model) handleWheelScroll(lines int) (tea.Model, tea.Cmd) {
 	if m.Chat.Selection.Active {
 		m.Chat.Viewport.SetContent(m.applySelectionToLines(m.Chat.RenderedLines))
 	}
-	return m, nil
+	return m, m.renderUncachedVisibleMediaCmd()
 }
 
 func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {

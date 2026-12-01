@@ -689,6 +689,8 @@ func (m Model) renderToolCalls(toolCalls []types.ToolCall, width int, allowCache
 	return strings.Join(lines, "\n")
 }
 
+const maxToolRenderCacheEntries = 2000
+
 func (m Model) getOrRenderToolCall(tc types.ToolCall, width int, allowCache bool) string {
 	if !allowCache {
 		return RenderToolCall(tc, m.ToolMode, width)
@@ -702,6 +704,9 @@ func (m Model) getOrRenderToolCall(tc types.ToolCall, width int, allowCache bool
 		return cached
 	}
 	rendered := RenderToolCall(tc, m.ToolMode, width)
+	if len(m.Chat.ToolRenderCache) >= maxToolRenderCacheEntries {
+		clear(m.Chat.ToolRenderCache)
+	}
 	m.Chat.ToolRenderCache[key] = rendered
 	return rendered
 }
@@ -720,6 +725,9 @@ func (m Model) getOrRenderToolResult(msg types.Message, width int, allowCache bo
 		return cached
 	}
 	rendered := RenderToolResult(msg.Content, msg.ToolCallID, toolName, m.ToolMode, width)
+	if len(m.Chat.ToolRenderCache) >= maxToolRenderCacheEntries {
+		clear(m.Chat.ToolRenderCache)
+	}
 	m.Chat.ToolRenderCache[key] = rendered
 	return rendered
 }

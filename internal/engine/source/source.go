@@ -16,6 +16,8 @@ import (
 const (
 	maxSourceCacheEntries = 1000
 	maxSourceCacheBytes   = 64 * 1024 * 1024
+	maxSourceFileBytes    = 2 * 1024 * 1024
+	maxTotalSourceBytes   = 64 * 1024 * 1024
 )
 
 type fileCacheEntry struct {
@@ -169,12 +171,17 @@ func (c *SourceCache) LoadFiles(files []string) ([]string, error) {
 		stats[i] = info
 	}
 
+	var totalBytes int64
 	c.mu.Lock()
 	for i, file := range files {
 		info := stats[i]
-		if info == nil {
+		if info == nil || info.Size() > maxSourceFileBytes {
 			continue
 		}
+		if totalBytes+info.Size() > maxTotalSourceBytes {
+			continue
+		}
+		totalBytes += info.Size()
 		if formatted, found := c.getLocked(file, info.ModTime(), info.Size()); found {
 			results[i] = formatted
 			continue

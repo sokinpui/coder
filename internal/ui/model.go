@@ -163,6 +163,23 @@ func (m Model) renderUncachedMediaCmd() tea.Cmd {
 	)
 }
 
+func (m Model) renderUncachedVisibleMediaCmd() tea.Cmd {
+	if !m.KittyImage || m.Session == nil {
+		return nil
+	}
+	return renderUncachedMediaWithScopeCmd(
+		m.Session.GetID(),
+		m.Session.GetMessages(),
+		m.Chat.Viewport.Width,
+		m.Chat.MessageLineOffsets,
+		len(m.Chat.RenderedLines),
+		m.Chat.Viewport.YOffset,
+		m.Chat.Viewport.Height,
+		m.Chat.AutoScroll,
+		true,
+	)
+}
+
 func (m Model) updateTokenCountCmd() tea.Cmd {
 	if m.Session == nil {
 		return nil

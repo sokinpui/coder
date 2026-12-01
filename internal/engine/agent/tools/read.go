@@ -16,6 +16,8 @@ import (
 	"github.com/sokinpui/coder/internal/types"
 )
 
+const maxReadTextBytes = 2 * 1024 * 1024
+
 type ReadFileTool struct{}
 
 var _ TargetExtractorTool = (*ReadFileTool)(nil)
@@ -146,6 +148,14 @@ func storeImagePath(path string) string {
 }
 
 func (t *ReadFileTool) readText(path string) (string, []types.Message, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", nil, err
+	}
+	if info.Size() > maxReadTextBytes {
+		return "", nil, fmt.Errorf("cannot read %s: file size (%d bytes) exceeds %d byte limit", path, info.Size(), maxReadTextBytes)
+	}
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", nil, err

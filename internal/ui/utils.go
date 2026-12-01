@@ -19,6 +19,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/charmbracelet/bubbles/textarea"
@@ -227,6 +228,10 @@ type mediaWorkItem struct {
 }
 
 func renderUncachedMediaCmd(sessID string, messages []types.Message, width int, offsets map[int]int, totalLines, yOffset, vpHeight int, autoScroll bool) tea.Cmd {
+	return renderUncachedMediaWithScopeCmd(sessID, messages, width, offsets, totalLines, yOffset, vpHeight, autoScroll, false)
+}
+
+func renderUncachedMediaWithScopeCmd(sessID string, messages []types.Message, width int, offsets map[int]int, totalLines, yOffset, vpHeight int, autoScroll bool, visibleOnly bool) tea.Cmd {
 	if len(messages) == 0 || width <= 0 {
 		return nil
 	}
@@ -240,6 +245,7 @@ func renderUncachedMediaCmd(sessID string, messages []types.Message, width int, 
 
 	var priorityItems []mediaWorkItem
 	var backgroundItems []mediaWorkItem
+	seenKeys := make(map[string]struct{})
 
 	for i, msg := range messages {
 		if msg.Type != types.ImageMessage && msg.Type != types.PDFMessage {
@@ -249,6 +255,10 @@ func renderUncachedMediaCmd(sessID string, messages []types.Message, width int, 
 		if key == "" || IsKittyImageCached(key) {
 			continue
 		}
+		if _, seen := seenKeys[key]; seen {
+			continue
+		}
+		seenKeys[key] = struct{}{}
 		item := mediaWorkItem{msgIndex: i, msg: msg}
 		if msg.Type == types.PDFMessage {
 			item.pdfPath = key
@@ -276,43 +286,46 @@ func renderUncachedMediaCmd(sessID string, messages []types.Message, width int, 
 	}
 
 	if len(priorityItems) > 0 {
-		hasMore := len(backgroundItems) > 0
+		if len(priorityItems) > maxCachedImages {
+			priorityItems = priorityItems[len(priorityItems)-maxCachedImages:]
+		}
+		hasBackground := !visibleOnly && len(backgroundItems) > 0
 		return func() tea.Msg {
-			indices := batchProcessMedia(priorityItems)
+			indices, evicted := batchProcessMedia(priorityItems)
 			return mediaBatchRenderedMsg{
 				sessID:  sessID,
 				indices: indices,
-				hasMore: hasMore,
+				hasMore: hasBackground && !evicted,
 			}
 		}
 	}
 
-	if len(backgroundItems) == 0 {
+	if visibleOnly || len(backgroundItems) == 0 {
 		return nil
 	}
 
 	for left, right := 0, len(backgroundItems)-1; left < right; left, right = left+1, right-1 {
 		backgroundItems[left], backgroundItems[right] = backgroundItems[right], backgroundItems[left]
 	}
-	hasMore := len(backgroundItems) > mediaBackgroundBatchSize
+	remainingAfterBatch := len(backgroundItems) > mediaBackgroundBatchSize
 	batch := backgroundItems
-	if hasMore {
+	if remainingAfterBatch {
 		batch = backgroundItems[:mediaBackgroundBatchSize]
 	}
 
 	return func() tea.Msg {
-		indices := batchProcessMedia(batch)
+		indices, evicted := batchProcessMedia(batch)
 		return mediaBatchRenderedMsg{
 			sessID:  sessID,
 			indices: indices,
-			hasMore: hasMore,
+			hasMore: remainingAfterBatch && !evicted,
 		}
 	}
 }
 
-func batchProcessMedia(items []mediaWorkItem) []int {
+func batchProcessMedia(items []mediaWorkItem) ([]int, bool) {
 	if len(items) == 0 {
-		return nil
+		return nil, false
 	}
 	workerCount := max(min(len(items), runtime.NumCPU()), 1)
 	jobs := make(chan mediaWorkItem, len(items))
@@ -321,14 +334,19 @@ func batchProcessMedia(items []mediaWorkItem) []int {
 	}
 	close(jobs)
 
+	var anyEvicted atomic.Bool
 	var wg sync.WaitGroup
 	for range workerCount {
 		wg.Go(func() {
 			for job := range jobs {
+				var evicted bool
 				if job.pdfPath != "" {
-					ProcessKittyImageFile(job.pdfPath)
+					_, evicted = ProcessKittyImageFile(job.pdfPath)
 				} else {
-					ProcessKittyImageMessage(job.msg)
+					_, evicted = ProcessKittyImageMessage(job.msg)
+				}
+				if evicted {
+					anyEvicted.Store(true)
 				}
 			}
 		})
@@ -339,14 +357,15 @@ func batchProcessMedia(items []mediaWorkItem) []int {
 	for i, it := range items {
 		indices[i] = it.msgIndex
 	}
-	return indices
+	return indices, anyEvicted.Load()
 }
 
 func fetchModelsCmd(cfg *config.Config) tea.Cmd {
 	return func() tea.Msg {
 		endpoint := strings.TrimSuffix(cfg.Server.URL, "/") + "/models"
 
-		resp, err := http.Get(endpoint)
+		client := &http.Client{Timeout: 10 * time.Second}
+		resp, err := client.Get(endpoint)
 		if err != nil {
 			return modelsFetchedMsg{err: fmt.Errorf("failed to reach %s: %w", endpoint, err)}
 		}

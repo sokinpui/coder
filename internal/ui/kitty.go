@@ -135,7 +135,7 @@ func (c *kittyImageCache) has(key string) bool {
 	return ok
 }
 
-func (c *kittyImageCache) putLocked(key string, img *cachedImage) []int {
+func (c *kittyImageCache) putLocked(key string, img *cachedImage) ([]int, bool) {
 	if el, ok := c.entries[key]; ok {
 		old := el.Value.(*cachedImage)
 		c.curBytes -= int64(len(old.pngData))
@@ -143,11 +143,16 @@ func (c *kittyImageCache) putLocked(key string, img *cachedImage) []int {
 		c.curBytes += int64(len(img.pngData))
 		c.order.MoveToFront(el)
 	} else {
+		entrySize := int64(len(img.pngData))
+		if entrySize > c.maxBytes {
+			return nil, true
+		}
 		c.entries[key] = c.order.PushFront(img)
-		c.curBytes += int64(len(img.pngData))
+		c.curBytes += entrySize
 	}
 
 	var evictedIDs []int
+	didEvict := false
 	for len(c.entries) > c.maxEntries || (c.curBytes > c.maxBytes && c.order.Len() > 1) {
 		back := c.order.Back()
 		if back == nil {
@@ -157,18 +162,20 @@ func (c *kittyImageCache) putLocked(key string, img *cachedImage) []int {
 		evicted := back.Value.(*cachedImage)
 		delete(c.entries, evicted.cacheKey)
 		c.curBytes -= int64(len(evicted.pngData))
+		didEvict = true
 		if !evicted.failed && evicted.imageID > 0 {
 			evictedIDs = append(evictedIDs, evicted.imageID)
 		}
 	}
-	return evictedIDs
+	return evictedIDs, didEvict
 }
 
-func (c *kittyImageCache) markFailed(key string) {
+func (c *kittyImageCache) markFailed(key string) bool {
 	c.mu.Lock()
-	evictedIDs := c.putLocked(key, &cachedImage{cacheKey: key, failed: true})
+	evictedIDs, evicted := c.putLocked(key, &cachedImage{cacheKey: key, failed: true})
 	c.mu.Unlock()
 	deleteKittyImageIDs(evictedIDs)
+	return evicted
 }
 
 func (c *kittyImageCache) clear() {
@@ -227,43 +234,45 @@ func IsKittyImageCached(cacheKey string) bool {
 	return imgCache.has(cacheKey)
 }
 
-func ProcessKittyImageMessage(msg types.Message) bool {
+func ProcessKittyImageMessage(msg types.Message) (bool, bool) {
 	cacheKey := ImageMessageCacheKey(msg)
 	if cacheKey == "" {
-		return false
+		return false, false
 	}
 	if IsKittyImageCached(cacheKey) {
-		return true
+		return true, false
 	}
 	data, err := getImageBytes(msg)
 	if err != nil || len(data) == 0 {
-		imgCache.markFailed(cacheKey)
-		return false
+		evicted := imgCache.markFailed(cacheKey)
+		return false, evicted
 	}
-	if _, err := getOrProcessImage(data, cacheKey); err != nil {
-		imgCache.markFailed(cacheKey)
-		return false
+	_, evicted, err := getOrProcessImage(data, cacheKey)
+	if err != nil {
+		markEvicted := imgCache.markFailed(cacheKey)
+		return false, evicted || markEvicted
 	}
-	return true
+	return true, evicted
 }
 
-func ProcessKittyImageFile(filePath string) bool {
+func ProcessKittyImageFile(filePath string) (bool, bool) {
 	if filePath == "" {
-		return false
+		return false, false
 	}
 	if IsKittyImageCached(filePath) {
-		return true
+		return true, false
 	}
 	data, err := os.ReadFile(filePath)
 	if err != nil || len(data) == 0 {
-		imgCache.markFailed(filePath)
-		return false
+		evicted := imgCache.markFailed(filePath)
+		return false, evicted
 	}
-	if _, err := getOrProcessImage(data, filePath); err != nil {
-		imgCache.markFailed(filePath)
-		return false
+	_, evicted, err := getOrProcessImage(data, filePath)
+	if err != nil {
+		markEvicted := imgCache.markFailed(filePath)
+		return false, evicted || markEvicted
 	}
-	return true
+	return true, evicted
 }
 
 func RenderKittyImageMessageCached(msg types.Message, viewportWidth int) (string, bool) {
@@ -364,18 +373,18 @@ func PreprocessKittyImage(data []byte, cacheKey string, viewportWidth int) {
 	if len(data) == 0 {
 		return
 	}
-	_, _ = getOrProcessImage(data, cacheKey)
+	_, _, _ = getOrProcessImage(data, cacheKey)
 }
 
 func RenderKittyImageData(data []byte, title string, viewportWidth int, cacheKey ...string) (string, bool) {
-	img, err := getOrProcessImage(data, cacheKey...)
+	img, _, err := getOrProcessImage(data, cacheKey...)
 	if err != nil {
 		return "", false
 	}
 	return renderFromCachedImage(img, title, viewportWidth, true)
 }
 
-func getOrProcessImage(data []byte, cacheKey ...string) (*cachedImage, error) {
+func getOrProcessImage(data []byte, cacheKey ...string) (*cachedImage, bool, error) {
 	key := ""
 	if len(cacheKey) > 0 && cacheKey[0] != "" {
 		key = cacheKey[0]
@@ -385,12 +394,17 @@ func getOrProcessImage(data []byte, cacheKey ...string) (*cachedImage, error) {
 	}
 
 	if cached, ok := imgCache.get(key); ok && !cached.failed {
-		return cached, nil
+		return cached, false, nil
 	}
 
 	pngData, width, height, err := ensurePNG(data)
 	if err != nil {
-		return nil, err
+		return nil, false, err
+	}
+
+	if int64(len(pngData)) > imgCache.maxBytes {
+		evicted := imgCache.markFailed(key)
+		return nil, evicted, fmt.Errorf("image preview exceeds cache size limit")
 	}
 
 	imgCache.mu.Lock()
@@ -398,7 +412,7 @@ func getOrProcessImage(data []byte, cacheKey ...string) (*cachedImage, error) {
 		cached := el.Value.(*cachedImage)
 		imgCache.order.MoveToFront(el)
 		imgCache.mu.Unlock()
-		return cached, nil
+		return cached, false, nil
 	}
 
 	img := &cachedImage{
@@ -409,10 +423,10 @@ func getOrProcessImage(data []byte, cacheKey ...string) (*cachedImage, error) {
 		imageID:  imgCache.allocateImageIDLocked(pngData),
 	}
 
-	evictedIDs := imgCache.putLocked(key, img)
+	evictedIDs, evicted := imgCache.putLocked(key, img)
 	imgCache.mu.Unlock()
 	deleteKittyImageIDs(evictedIDs)
-	return img, nil
+	return img, evicted, nil
 }
 
 func kittyCellDimensions(img *cachedImage, viewportWidth int) (int, int) {

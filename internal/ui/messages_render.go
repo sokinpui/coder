@@ -31,7 +31,8 @@ func (m Model) handleRenderMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if m.Chat.AutoScroll {
 			m.Chat.Viewport.GotoBottom()
 		}
-		if m.Chat.PendingAIRender || messages[msg.msgIdx].Content != msg.content || msg.width != m.Chat.Viewport.Width {
+		expectedWidth := max(10, m.Chat.Viewport.Width)
+		if m.Chat.PendingAIRender || messages[msg.msgIdx].Content != msg.content || msg.width != expectedWidth {
 			return m.renderLastAIMessage(msg.sessID)
 		}
 		return m, nil, true
@@ -144,7 +145,8 @@ func (m Model) finalizeAIMessageRender(sessID string) (Model, tea.Cmd) {
 	}
 
 	cache, ok := m.Chat.RenderCache[lastIdx]
-	isStale := !ok || cache.Content != messages[lastIdx].Content || cache.Width != m.Chat.Viewport.Width
+	expectedWidth := max(10, m.Chat.Viewport.Width)
+	isStale := !ok || cache.Content != messages[lastIdx].Content || cache.Width != expectedWidth
 	if isStale {
 		m.Chat.IsAIRendering = true
 		m.Chat.PendingAIRender = false

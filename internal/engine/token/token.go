@@ -51,17 +51,29 @@ func estimateTextTokens(text string) int {
 		return 0
 	}
 
-	text = strings.ReplaceAll(text, "        ", " ")
-	text = strings.ReplaceAll(text, "    ", " ")
+	var chineseChars, otherChars, spaceRun int
+	flushSpaces := func() {
+		if spaceRun == 0 {
+			return
+		}
+		collapsed := spaceRun/8 + spaceRun%8
+		otherChars += collapsed/4 + collapsed%4
+		spaceRun = 0
+	}
 
-	var chineseChars, otherChars int
 	for _, r := range text {
+		if r == ' ' {
+			spaceRun++
+			continue
+		}
+		flushSpaces()
 		if unicode.Is(unicode.Han, r) {
 			chineseChars++
 			continue
 		}
 		otherChars++
 	}
+	flushSpaces()
 
 	total := float64(chineseChars)*chineseCharTokens + float64(otherChars)*englishCharTokens
 	return int(math.Ceil(total))

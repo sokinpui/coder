@@ -107,7 +107,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		var spinnerCmd tea.Cmd
 		m.Chat.Spinner, spinnerCmd = m.Chat.Spinner.Update(msg)
 		if spinnerCmd == nil {
-			spinnerCmd = m.Chat.Spinner.Tick
+			return m, nil, true
 		}
 		switch m.State {
 		case stateAsking, stateThinking:
@@ -175,16 +175,17 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			return m, listenForEvents(msg.sessID, msg.sub), true
 		}
 
+		thinkingChanged := false
 		if msg.event.Kind == types.EventThinking && isActive {
 			if m.State != stateThinking {
 				m.State = stateThinking
 				m.Chat.StateStartTime = time.Now()
+				thinkingChanged = true
 			}
-			if msg.event.Content != "" {
-				if m.StatusText != msg.event.Content {
-					m.Chat.StateStartTime = time.Now()
-					m.StatusText = msg.event.Content
-				}
+			if msg.event.Content != "" && m.StatusText != msg.event.Content {
+				m.Chat.StateStartTime = time.Now()
+				m.StatusText = msg.event.Content
+				thinkingChanged = true
 			}
 		}
 
@@ -251,7 +252,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			}
 		}
 
-		if isActive && (msg.event.Kind == types.EventToolCall || msg.event.Kind == types.EventToolResult || msg.event.Kind == types.EventThinking) {
+		if isActive && (msg.event.Kind == types.EventToolCall || msg.event.Kind == types.EventToolResult || thinkingChanged) {
 			m.Chat.Viewport.SetContent(m.renderConversation())
 			if m.Chat.AutoScroll {
 				m.Chat.Viewport.GotoBottom()

@@ -54,13 +54,13 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 	case km.ScrollUp:
 		m.Chat.AutoScroll = false
 		m.Chat.Viewport.HalfPageUp()
-		return m, nil, true
+		return m, m.renderUncachedVisibleMediaCmd(), true
 	case km.ScrollDown:
 		m.Chat.Viewport.HalfPageDown()
 		if m.Chat.Viewport.AtBottom() {
 			m.Chat.AutoScroll = true
 		}
-		return m, nil, true
+		return m, m.renderUncachedVisibleMediaCmd(), true
 	}
 
 	if keyStr == "ctrl+t" && m.Session.Capabilities().Has(engine.CapToolToggle) {
