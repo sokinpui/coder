@@ -386,9 +386,12 @@ func annotateMarkdownWrappedLines(metas []LineMeta, renderedLines []string, rawC
 
 	maxInnerWidth := max(10, wrapWidth-4)
 	docMargin := 2
+	minCodeIndent := 4
 	if boxed {
 		docMargin = 0
+		minCodeIndent = 2
 	}
+	codePairs := extractCodeBlockLinePairs(rawContent)
 
 	for i := 1; i < len(metas); i++ {
 		prev := metas[i-1]
@@ -403,7 +406,10 @@ func annotateMarkdownWrappedLines(metas []LineMeta, renderedLines []string, rawC
 			continue
 		}
 
-		if isMarkdownCodeBlockPair(renderedLines, prevTrimmed, currTrimmed, i) {
+		if isMarkdownCodeBlockPair(renderedLines, prev, curr, prevTrimmed, currTrimmed, i, minCodeIndent, codePairs) {
+			continue
+		}
+		if hasLineContinuationBeforeNewline(rawContent, prevTrimmed) {
 			continue
 		}
 		if isMarkdownBlockStart(currTrimmed) || isMarkdownHorizontalRule(prevTrimmed) || isMarkdownHeadingLine(prevTrimmed) {
@@ -429,47 +435,232 @@ func annotateMarkdownWrappedLines(metas []LineMeta, renderedLines []string, rawC
 	}
 }
 
-func isMarkdownCodeBlockPair(renderedLines []string, prevTrimmed, currTrimmed string, idx int) bool {
+func isMarkdownCodeBlockPair(
+	renderedLines []string,
+	prevMeta LineMeta,
+	currMeta LineMeta,
+	prevTrimmed string,
+	currTrimmed string,
+	idx int,
+	minCodeIndent int,
+	codePairs map[[2]string]struct{},
+) bool {
 	if idx <= 0 || idx >= len(renderedLines) {
 		return false
 	}
-	prevRaw := renderedLines[idx-1]
-	currRaw := renderedLines[idx]
-	if hasIndentedBackgroundSGR(prevRaw) && hasIndentedBackgroundSGR(currRaw) {
-		return true
-	}
-	if isMarkdownBlockStart(prevTrimmed) {
-		return false
-	}
-	return hasIndentedBackgroundSGR(currRaw) && hasIndentedBackgroundSGR(prevRaw)
-}
-
-func hasIndentedBackgroundSGR(rawLine string) bool {
-	i := 0
-	for i < len(rawLine) && rawLine[i] == ' ' {
-		i++
-	}
-	if i < 4 || i >= len(rawLine) || rawLine[i] != '\x1b' {
-		return false
-	}
-	for i < len(rawLine) && rawLine[i] == '\x1b' {
-		if i+1 >= len(rawLine) || rawLine[i+1] != '[' {
-			break
-		}
-		end := i + 2
-		for end < len(rawLine) && !(rawLine[end] >= 0x40 && rawLine[end] <= 0x7E) {
-			end++
-		}
-		if end >= len(rawLine) {
-			break
-		}
-		seq := rawLine[i+2 : end]
-		if rawLine[end] == 'm' && (strings.HasPrefix(seq, "48;") || strings.Contains(seq, ";48;")) {
+	if len(codePairs) > 0 && prevMeta.ContentColStart >= minCodeIndent && currMeta.ContentColStart >= minCodeIndent {
+		if _, ok := codePairs[[2]string{prevTrimmed, currTrimmed}]; ok {
 			return true
 		}
-		i = end + 1
+	}
+	prevRaw := renderedLines[idx-1]
+	currRaw := renderedLines[idx]
+	return hasIndentedBackgroundSGR(prevRaw, minCodeIndent) && hasIndentedBackgroundSGR(currRaw, minCodeIndent)
+}
+
+func hasLineContinuationBeforeNewline(rawContent, prevTrimmed string) bool {
+	if !strings.HasSuffix(prevTrimmed, `\`) || rawContent == "" {
+		return false
+	}
+	normalized := strings.ReplaceAll(rawContent, "\r\n", "\n")
+	for line := range strings.SplitSeq(normalized, "\n") {
+		if strings.TrimSpace(line) == prevTrimmed {
+			return true
+		}
 	}
 	return false
+}
+
+func extractCodeBlockLinePairs(rawContent string) map[[2]string]struct{} {
+	if !strings.Contains(rawContent, "```") && !strings.Contains(rawContent, "~~~") {
+		return nil
+	}
+
+	var pairs map[[2]string]struct{}
+	var inFence bool
+	var fenceChar byte
+	var fenceCount int
+	var quoteDepth int
+	var prevTrimmed string
+	hasPrev := false
+
+	normalized := strings.ReplaceAll(rawContent, "\r\n", "\n")
+	for line := range strings.SplitSeq(normalized, "\n") {
+		if !inFence {
+			stripped, depth := stripQuotePrefix(line, -1)
+			if ch, cnt, ok := parseMarkdownFenceOpen(stripped); ok {
+				inFence = true
+				fenceChar = ch
+				fenceCount = cnt
+				quoteDepth = depth
+				prevTrimmed = ""
+				hasPrev = false
+			}
+			continue
+		}
+
+		stripped, _ := stripQuotePrefix(line, quoteDepth)
+		if isMarkdownFenceClose(stripped, fenceChar, fenceCount) {
+			inFence = false
+			fenceChar = 0
+			fenceCount = 0
+			quoteDepth = 0
+			prevTrimmed = ""
+			hasPrev = false
+			continue
+		}
+
+		currTrimmed := strings.TrimSpace(stripped)
+		if currTrimmed == "" {
+			prevTrimmed = ""
+			hasPrev = false
+			continue
+		}
+
+		if hasPrev {
+			if pairs == nil {
+				pairs = make(map[[2]string]struct{})
+			}
+			pairs[[2]string{prevTrimmed, currTrimmed}] = struct{}{}
+		}
+		prevTrimmed = currTrimmed
+		hasPrev = true
+	}
+
+	return pairs
+}
+
+func stripQuotePrefix(line string, maxQuotes int) (string, int) {
+	i := 0
+	quotes := 0
+	for i < len(line) {
+		if line[i] == ' ' || line[i] == '\t' {
+			i++
+			continue
+		}
+		if line[i] == '>' && (maxQuotes < 0 || quotes < maxQuotes) {
+			quotes++
+			i++
+			continue
+		}
+		break
+	}
+	return line[i:], quotes
+}
+
+func parseMarkdownFenceOpen(line string) (byte, int, bool) {
+	if len(line) < 3 {
+		return 0, 0, false
+	}
+	ch := line[0]
+	if ch != '`' && ch != '~' {
+		return 0, 0, false
+	}
+	count := 0
+	for count < len(line) && line[count] == ch {
+		count++
+	}
+	if count < 3 {
+		return 0, 0, false
+	}
+	if ch == '`' && strings.ContainsRune(line[count:], '`') {
+		return 0, 0, false
+	}
+	return ch, count, true
+}
+
+func isMarkdownFenceClose(line string, ch byte, minCount int) bool {
+	if minCount < 3 || ch == 0 || len(line) < minCount || line[0] != ch {
+		return false
+	}
+	count := 0
+	for count < len(line) && line[count] == ch {
+		count++
+	}
+	if count < minCount {
+		return false
+	}
+	return strings.TrimSpace(line[count:]) == ""
+}
+
+func hasIndentedBackgroundSGR(rawLine string, minIndent int) bool {
+	leadingSpaces := 0
+	seenNonSpace := false
+	hasBg := false
+
+	i := 0
+	for i < len(rawLine) {
+		if rawLine[i] == '\x1b' {
+			if i+1 < len(rawLine) && rawLine[i+1] == '[' {
+				end := i + 2
+				for end < len(rawLine) && !(rawLine[end] >= 0x40 && rawLine[end] <= 0x7E) {
+					end++
+				}
+				if end < len(rawLine) {
+					if rawLine[end] == 'm' {
+						hasBg = applySGRBackgroundState(rawLine[i+2:end], hasBg)
+					}
+					i = end + 1
+					continue
+				}
+			}
+			break
+		}
+
+		if rawLine[i] == ' ' {
+			if !seenNonSpace {
+				leadingSpaces++
+			}
+			i++
+			continue
+		}
+
+		seenNonSpace = true
+		break
+	}
+
+	return seenNonSpace && leadingSpaces >= minIndent && hasBg
+}
+
+func applySGRBackgroundState(seq string, current bool) bool {
+	if seq == "" {
+		return false
+	}
+	parts := strings.Split(seq, ";")
+	state := current
+	for i := 0; i < len(parts); i++ {
+		code := parts[i]
+		switch code {
+		case "", "0", "49":
+			state = false
+		case "38":
+			if i+1 < len(parts) {
+				switch parts[i+1] {
+				case "5":
+					i += 2
+				case "2":
+					i += 4
+				}
+			}
+		case "48":
+			state = true
+			if i+1 < len(parts) {
+				switch parts[i+1] {
+				case "5":
+					i += 2
+				case "2":
+					i += 4
+				}
+			}
+		default:
+			if len(code) == 2 && code[0] == '4' && code[1] >= '0' && code[1] <= '7' {
+				state = true
+			} else if len(code) == 3 && strings.HasPrefix(code, "10") && code[2] >= '0' && code[2] <= '7' {
+				state = true
+			}
+		}
+	}
+	return state
 }
 
 func isMarkdownBlockStart(trimmed string) bool {
