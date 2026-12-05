@@ -10,20 +10,32 @@ import (
 	"github.com/sokinpui/coder/internal/types"
 )
 
-const maxToolResultChars = 4000
-const maxCommandResultChars = 2000
+const (
+	maxToolCallArgChars   = 2000
+	maxToolResultChars    = 4000
+	maxCommandResultChars = 2000
+)
 
-func Execute(ctx context.Context, gen *generation.Generator, modelCfg *config.ModelConfig, span []types.Message) (string, error) {
+func Execute(ctx context.Context, gen *generation.Generator, modelCfg *config.ModelConfig, span []types.Message, focus string) (string, error) {
 	if len(span) == 0 {
 		return "", fmt.Errorf("no messages to compact")
 	}
 
 	transcript := strings.TrimSpace(buildTranscript(span))
+	var userPrompt strings.Builder
+	userPrompt.WriteString("Here is the conversation history to condense:\n\n<conversation_history>\n")
+	userPrompt.WriteString(transcript)
+	userPrompt.WriteString("\n</conversation_history>\n\n")
+	if trimmedFocus := strings.TrimSpace(focus); trimmedFocus != "" {
+		userPrompt.WriteString("<focus_instructions>\n")
+		userPrompt.WriteString(trimmedFocus)
+		userPrompt.WriteString("\n</focus_instructions>\n\n")
+	}
+	userPrompt.WriteString("Please generate the compaction summary according to instructions.")
 	chatMsgs := []types.ChatMessage{
 		{
-			Role: types.RoleUser,
-			Content: fmt.Sprintf("Here is the conversation history to condense:\n\n<conversation_history>\n%s\n</conversation_history>\n\n"+
-				"Please generate the structured compaction checkpoint according to instructions.", transcript),
+			Role:    types.RoleUser,
+			Content: userPrompt.String(),
 		},
 	}
 
@@ -84,17 +96,14 @@ func buildTranscript(span []types.Message) string {
 		case types.ToolCallMessage:
 			sb.WriteString("Assistant (Tool Calls):\n")
 			for _, tc := range msg.ToolCalls {
-				sb.WriteString(fmt.Sprintf("- Call %s(%s)\n", tc.Name, tc.Arguments))
+				args := truncateMiddle(tc.Arguments, maxToolCallArgChars, "\n...[truncated]...\n")
+				sb.WriteString(fmt.Sprintf("- Call %s(%s)\n", tc.Name, args))
 			}
 			sb.WriteString("\n")
 
 		case types.ToolResultMessage:
 			sb.WriteString(fmt.Sprintf("Tool Result (%s):\n", msg.ToolCallID))
-			content := msg.Content
-			if len(content) > maxToolResultChars {
-				content = content[:maxToolResultChars] + "\n...[truncated for compaction]..."
-			}
-			sb.WriteString(content)
+			sb.WriteString(truncateMiddle(msg.Content, maxToolResultChars, "\n...[truncated for compaction]...\n"))
 			sb.WriteString("\n\n")
 
 		case types.CompactedSummaryMessage:
@@ -107,19 +116,32 @@ func buildTranscript(span []types.Message) string {
 			sb.WriteString(msg.Content)
 			sb.WriteString("\n\n")
 
-		case types.CommandMessage, types.ShellCmdMessage:
+		case types.CommandMessage, types.ShellCmdMessage, types.ContextCmdMessage,
+			types.FileApplyCmdMessage, types.FileApplyUndoCmdMessage:
 			sb.WriteString(fmt.Sprintf("Command:\n%s\n\n", msg.Content))
 
-		case types.CommandResultMessage, types.ShellCmdResultMessage:
+		case types.CommandResultMessage, types.ShellCmdResultMessage, types.ContextCmdResultMessage,
+			types.FileApplyCmdResultMessage, types.FileApplyUndoCmdResultMessage:
 			sb.WriteString("Command Result:\n")
-			content := msg.Content
-			if len(content) > maxCommandResultChars {
-				content = content[:maxCommandResultChars] + "\n...[truncated]..."
-			}
-			sb.WriteString(content)
+			sb.WriteString(truncateMiddle(msg.Content, maxCommandResultChars, "\n...[truncated]...\n"))
+			sb.WriteString("\n\n")
+
+		case types.CommandErrorResultMessage, types.FileApplyCmdErrorMessage, types.FileApplyUndoCmdErrorMessage:
+			sb.WriteString("Command Error:\n")
+			sb.WriteString(truncateMiddle(msg.Content, maxCommandResultChars, "\n...[truncated]...\n"))
 			sb.WriteString("\n\n")
 		}
 	}
 
 	return sb.String()
+}
+
+func truncateMiddle(s string, maxRunes int, marker string) string {
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	head := (maxRunes * 2) / 3
+	tail := maxRunes - head
+	return string(runes[:head]) + marker + string(runes[len(runes)-tail:])
 }

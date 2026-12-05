@@ -55,6 +55,7 @@ coder --config -g         # 在 $EDITOR 中编辑全局配置 (~/.config/coder/c
 - `/model [name]`：在线切换生成模型，或列出可用模型列表。
 - `/new [mode]`：重置当前对话并开启新会话，可选指定模式。
 - `/history`：浏览并加载已保存的会话历史记录。
+- `/compact [focus]`：将对话历史压缩为检查点摘要（可选指定侧重点）。
 - `/active`：查看并快速切换当前内存中的活动会话。
 - `/rename [title]`：重命名当前会话标题。
 - `/skills`：浏览与预览可用技能（Skills）。

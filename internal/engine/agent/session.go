@@ -233,7 +233,7 @@ func (s *Session) ReadAgentFiles(input string, rawPaths []string) (commands.Comm
 	}, true
 }
 
-func (s *Session) Compact(ctx context.Context) (engine.EngineSession, string, error) {
+func (s *Session) Compact(ctx context.Context, focus string) (engine.EngineSession, string, error) {
 	s.mu.RLock()
 	startIndex, splitIndex, err := compactor.FindSplitPoint(s.Messages)
 	if err != nil {
@@ -249,7 +249,7 @@ func (s *Session) Compact(ctx context.Context) (engine.EngineSession, string, er
 	if cfg.ModelCode == "" {
 		cfg = s.Runtime.Config
 	}
-	summary, err := compactor.Execute(ctx, s.Runtime.Generator, &cfg, span)
+	summary, err := compactor.Execute(ctx, s.Runtime.Generator, &cfg, span, focus)
 	if err != nil {
 		return nil, "", err
 	}
@@ -291,7 +291,7 @@ func (s *Session) HasChatHistory() bool {
 	defer s.mu.RUnlock()
 	for _, msg := range s.Messages {
 		switch msg.Type {
-		case types.UserMessage, types.AIMessage, types.ImageMessage, types.ToolCallMessage, types.ToolResultMessage:
+		case types.UserMessage, types.AIMessage, types.ImageMessage, types.ToolCallMessage, types.ToolResultMessage, types.CompactedSummaryMessage:
 			if msg.Type == types.AIMessage && strings.TrimSpace(msg.Content) == "" {
 				continue
 			}
@@ -385,7 +385,7 @@ func (s *Session) hasChatHistoryLocked() bool {
 	}
 	for _, msg := range s.Messages {
 		switch msg.Type {
-		case types.UserMessage, types.AIMessage, types.ImageMessage, types.ToolCallMessage, types.ToolResultMessage:
+		case types.UserMessage, types.AIMessage, types.ImageMessage, types.ToolCallMessage, types.ToolResultMessage, types.CompactedSummaryMessage:
 			if msg.Type == types.AIMessage && strings.TrimSpace(msg.Content) == "" {
 				continue
 			}

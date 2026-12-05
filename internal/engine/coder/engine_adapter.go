@@ -28,7 +28,8 @@ func (s *Session) Capabilities() engine.Capability {
 		engine.CapBranch |
 		engine.CapRegenerate |
 		engine.CapShell |
-		engine.CapReasoningSwitch
+		engine.CapReasoningSwitch |
+		engine.CapCompact
 }
 
 func (s *Session) TokenCount() int {

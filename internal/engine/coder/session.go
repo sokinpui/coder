@@ -11,6 +11,7 @@ import (
 
 	"github.com/sokinpui/coder/internal/config"
 	"github.com/sokinpui/coder/internal/engine"
+	"github.com/sokinpui/coder/internal/engine/compactor"
 	"github.com/sokinpui/coder/internal/engine/generation"
 	"github.com/sokinpui/coder/internal/engine/history"
 	"github.com/sokinpui/coder/internal/engine/source"
@@ -120,8 +121,48 @@ func (s *Session) GetConfig() *config.Config {
 	return s.config
 }
 
-func (s *Session) Compact(ctx context.Context) (engine.EngineSession, string, error) {
-	return nil, "", fmt.Errorf("compaction is only supported in agent mode")
+func (s *Session) Compact(ctx context.Context, focus string) (engine.EngineSession, string, error) {
+	s.mu.RLock()
+	startIndex, splitIndex, err := compactor.FindSplitPoint(s.messages)
+	if err != nil {
+		s.mu.RUnlock()
+		return nil, "", err
+	}
+	span := append([]types.Message(nil), s.messages[startIndex:startIndex+splitIndex+1]...)
+	tail := append([]types.Message(nil), s.messages[startIndex+splitIndex+1:]...)
+	prefix := append([]types.Message(nil), s.messages[:startIndex]...)
+	mode := s.mode
+	instruction := s.instruction
+	contextFiles := append([]string(nil), s.contextFiles...)
+	title := s.title
+	queued := append([]string(nil), s.queuedPrompts...)
+	s.mu.RUnlock()
+
+	cfg := s.config.Coder.ModelConfig()
+	summary, err := compactor.Execute(ctx, s.Runtime.Generator, &cfg, span, focus)
+	if err != nil {
+		return nil, "", err
+	}
+
+	compactMsg := types.Message{
+		Type:    types.CompactedSummaryMessage,
+		Content: "<compacted-summary>\n" + summary + "\n</compacted-summary>",
+	}
+
+	newMessages := append(prefix, compactMsg)
+	newMessages = append(newMessages, tail...)
+
+	newSess, err := NewWithMessages(s.config, newMessages, mode, instruction, contextFiles)
+	if err != nil {
+		return nil, "", err
+	}
+	newSess.SetContextFiles(contextFiles)
+	newSess.title = fmt.Sprintf("compacted of %s", title)
+	newSess.titleGenerated = true
+	newSess.SetQueuedPrompts(queued)
+
+	_ = newSess.SaveConversation()
+	return newSess, summary, nil
 }
 
 func (s *Session) ReloadConfig() error {
@@ -244,7 +285,7 @@ func (s *Session) hasChatHistoryLocked() bool {
 	}
 	for _, msg := range s.messages {
 		switch msg.Type {
-		case types.UserMessage, types.AIMessage, types.ImageMessage, types.ToolCallMessage, types.ToolResultMessage:
+		case types.UserMessage, types.AIMessage, types.ImageMessage, types.ToolCallMessage, types.ToolResultMessage, types.CompactedSummaryMessage:
 			if msg.Type == types.AIMessage && strings.TrimSpace(msg.Content) == "" {
 				continue
 			}

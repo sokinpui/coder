@@ -55,6 +55,7 @@ coder --config -g         # Open global config (~/.config/coder/config.yaml)
 - `/model [name]`: Switch generation model on the fly, or list available models.
 - `/new [mode]`: Reset conversation and start new session, optionally specifying mode.
 - `/history`: Browse and load saved session history.
+- `/compact [focus]`: Compact conversation history into a checkpoint summary.
 - `/active`: List and switch between running active sessions.
 - `/rename [title]`: Change current session title.
 - `/skills`: View and preview available skills.

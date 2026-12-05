@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
@@ -55,6 +56,7 @@ type ChatModel struct {
 	EventSub                 <-chan types.SessionEvent
 	SessionSubs              map[string]<-chan types.SessionEvent
 	IsStreaming              bool
+	CompactCancel            context.CancelFunc
 	IsAIRendering            bool
 	PendingAIRender          bool
 	CtrlCPressed             bool

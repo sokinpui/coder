@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -444,9 +445,17 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		}
 		isActive := m.Session != nil && targetSess.GetID() == m.Session.GetID()
 		if isActive {
+			m.Chat.CompactCancel = nil
 			m.State = stateIdle
 			m.StatusText = ""
 			if msg.err != nil {
+				if errors.Is(msg.err, context.Canceled) {
+					if m.shouldFocusTextArea() {
+						m.Chat.TextArea.Focus()
+					}
+					m = m.updateLayout()
+					return m, textarea.Blink, true
+				}
 				m.Session.AddMessages(
 					types.Message{Type: types.CommandErrorResultMessage, Content: fmt.Sprintf("Compaction failed: %v", msg.err)},
 				)

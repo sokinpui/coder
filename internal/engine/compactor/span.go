@@ -6,10 +6,7 @@ import (
 	"github.com/sokinpui/coder/internal/types"
 )
 
-const (
-	minConversationalMessages = 4
-	minTailMessages           = 2
-)
+const preservedRounds = 2
 
 func FindSplitPoint(messages []types.Message) (int, int, error) {
 	startIndex := findConversationalStart(messages)
@@ -18,17 +15,33 @@ func FindSplitPoint(messages []types.Message) (int, int, error) {
 	}
 
 	convMsgs := messages[startIndex:]
-	if len(convMsgs) < minConversationalMessages {
-		return -1, -1, fmt.Errorf("conversation too short to compact (need at least %d turns, got %d)", minConversationalMessages, len(convMsgs))
+	if !hasCompactableContent(convMsgs) {
+		return -1, -1, fmt.Errorf("no new conversational messages to compact")
 	}
 
-	initialCut := len(convMsgs) - minTailMessages - 1
-	balancedCut := balanceToolCallBoundaries(convMsgs, initialCut)
-	if balancedCut < 0 {
-		return -1, -1, fmt.Errorf("unable to find a safe turn boundary for compaction")
+	roundStarts := findRoundStarts(convMsgs)
+	if len(roundStarts) <= preservedRounds {
+		return -1, -1, fmt.Errorf("not enough conversation rounds to compact (preserving last %d rounds; got %d)", preservedRounds, len(roundStarts))
 	}
 
-	return startIndex, balancedCut, nil
+	targetRound := len(roundStarts) - preservedRounds
+	for r := targetRound; r >= 1; r-- {
+		cut := roundStarts[r] - 1
+		if cut < 0 {
+			continue
+		}
+		if splitsGroupBoundary(convMsgs, cut) {
+			continue
+		}
+		if !hasCompactableContent(convMsgs[:cut+1]) {
+			continue
+		}
+		if len(countUnansweredToolCalls(convMsgs[:cut+1])) == 0 {
+			return startIndex, cut, nil
+		}
+	}
+
+	return -1, -1, fmt.Errorf("unable to find a safe turn boundary for compaction")
 }
 
 func findConversationalStart(messages []types.Message) int {
@@ -43,33 +56,154 @@ func findConversationalStart(messages []types.Message) int {
 	return -1
 }
 
-func balanceToolCallBoundaries(convMsgs []types.Message, cut int) int {
-	maxAllowedCut := len(convMsgs) - 2
-	if cut > maxAllowedCut {
-		cut = maxAllowedCut
+func hasCompactableContent(msgs []types.Message) bool {
+	for _, msg := range msgs {
+		if msg.Type != types.CompactedSummaryMessage {
+			return true
+		}
 	}
+	return false
+}
 
-	for cut >= 0 {
-		if convMsgs[cut].Type == types.ToolCallMessage {
-			cut--
+func splitsGroupBoundary(convMsgs []types.Message, cut int) bool {
+	if cut < 0 || cut >= len(convMsgs)-1 {
+		return false
+	}
+	gid := convMsgs[cut].GroupID
+	return gid != "" && gid == convMsgs[cut+1].GroupID
+}
+
+func findRoundStarts(convMsgs []types.Message) []int {
+	readGroups, aiToolGroups := classifyToolGroups(convMsgs)
+
+	var rounds []int
+	pendingStart := -1
+	currentRoundStart := -1
+	inRound := false
+	roundHasAI := false
+
+	for i, msg := range convMsgs {
+		if msg.Type == types.CompactedSummaryMessage && !inRound {
+			pendingStart = -1
 			continue
 		}
 
-		unanswered := countUnansweredToolCalls(convMsgs[:cut+1])
-		if len(unanswered) == 0 {
-			return cut
+		if isPromptUserMessage(msg, readGroups) {
+			if !inRound {
+				start := i
+				if pendingStart != -1 {
+					start = pendingStart
+				}
+				currentRoundStart = start
+				pendingStart = -1
+				inRound = true
+				roundHasAI = false
+				continue
+			}
+			if roundHasAI {
+				rounds = append(rounds, currentRoundStart)
+				start := i
+				if pendingStart != -1 {
+					start = pendingStart
+				}
+				currentRoundStart = start
+				pendingStart = -1
+				roundHasAI = false
+			}
+			continue
 		}
 
-		forwardCandidate := tryResolveForward(convMsgs, cut, unanswered, maxAllowedCut)
-		if forwardCandidate >= 0 {
-			return forwardCandidate
+		if isHumanPrepMessage(msg, readGroups, aiToolGroups) {
+			if (!inRound || roundHasAI) && pendingStart == -1 {
+				pendingStart = i
+			}
+			continue
 		}
 
-		earliestIndex := findEarliestToolCallIndex(convMsgs[:cut+1], unanswered)
-		cut = earliestIndex - 1
+		if inRound && isAITurnActivity(msg, readGroups, aiToolGroups) {
+			roundHasAI = true
+		}
 	}
 
-	return -1
+	if inRound {
+		rounds = append(rounds, currentRoundStart)
+	}
+	return rounds
+}
+
+func classifyToolGroups(convMsgs []types.Message) (map[string]struct{}, map[string]struct{}) {
+	userStarted := make(map[string]struct{})
+	readGroups := make(map[string]struct{})
+	aiToolGroups := make(map[string]struct{})
+
+	for _, msg := range convMsgs {
+		if msg.GroupID == "" {
+			continue
+		}
+		if msg.Type == types.UserMessage {
+			userStarted[msg.GroupID] = struct{}{}
+			continue
+		}
+		if msg.Type == types.ToolCallMessage {
+			if _, isUser := userStarted[msg.GroupID]; isUser {
+				readGroups[msg.GroupID] = struct{}{}
+			} else {
+				aiToolGroups[msg.GroupID] = struct{}{}
+			}
+		}
+	}
+
+	return readGroups, aiToolGroups
+}
+
+func isPromptUserMessage(msg types.Message, readGroups map[string]struct{}) bool {
+	if msg.Type != types.UserMessage {
+		return false
+	}
+	if msg.GroupID == "" {
+		return true
+	}
+	_, isRead := readGroups[msg.GroupID]
+	return !isRead
+}
+
+func isHumanPrepMessage(msg types.Message, readGroups, aiToolGroups map[string]struct{}) bool {
+	if msg.GroupID != "" {
+		if _, isAI := aiToolGroups[msg.GroupID]; isAI {
+			return false
+		}
+		if _, isRead := readGroups[msg.GroupID]; isRead {
+			return true
+		}
+	}
+
+	switch msg.Type {
+	case types.ImageMessage, types.PDFMessage, types.ContextCmdMessage, types.ShellCmdMessage:
+		return true
+	default:
+		return false
+	}
+}
+
+func isAITurnActivity(msg types.Message, readGroups, aiToolGroups map[string]struct{}) bool {
+	switch msg.Type {
+	case types.AIMessage, types.InterruptedMessage:
+		return true
+	case types.ToolCallMessage:
+		if msg.GroupID == "" {
+			return true
+		}
+		_, isRead := readGroups[msg.GroupID]
+		return !isRead
+	case types.CommandErrorResultMessage:
+		return msg.GroupID == ""
+	default:
+		if msg.GroupID != "" {
+			_, isAI := aiToolGroups[msg.GroupID]
+			return isAI
+		}
+		return false
+	}
 }
 
 func countUnansweredToolCalls(span []types.Message) map[string]struct{} {
@@ -87,44 +221,4 @@ func countUnansweredToolCalls(span []types.Message) map[string]struct{} {
 		}
 	}
 	return unanswered
-}
-
-func tryResolveForward(convMsgs []types.Message, start int, unanswered map[string]struct{}, maxAllowed int) int {
-	remaining := make(map[string]struct{}, len(unanswered))
-	for k := range unanswered {
-		remaining[k] = struct{}{}
-	}
-
-	for idx := start + 1; idx <= maxAllowed; idx++ {
-		msg := convMsgs[idx]
-		if msg.Type == types.ToolCallMessage {
-			for _, tc := range msg.ToolCalls {
-				if tc.ID != "" {
-					remaining[tc.ID] = struct{}{}
-				}
-			}
-		}
-		if msg.Type == types.ToolResultMessage && msg.ToolCallID != "" {
-			delete(remaining, msg.ToolCallID)
-		}
-		if len(remaining) == 0 && msg.Type != types.ToolCallMessage {
-			return idx
-		}
-	}
-
-	return -1
-}
-
-func findEarliestToolCallIndex(span []types.Message, callIDs map[string]struct{}) int {
-	for i, msg := range span {
-		if msg.Type != types.ToolCallMessage {
-			continue
-		}
-		for _, tc := range msg.ToolCalls {
-			if _, exists := callIDs[tc.ID]; exists {
-				return i
-			}
-		}
-	}
-	return len(span) - 1
 }

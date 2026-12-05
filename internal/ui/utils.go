@@ -476,9 +476,9 @@ func scanAddFilesCmd(customExclusions []string) tea.Cmd {
 	}
 }
 
-func compactConversationCmd(sess engine.EngineSession) tea.Cmd {
+func compactConversationCmd(ctx context.Context, sess engine.EngineSession, focus string) tea.Cmd {
 	return func() tea.Msg {
-		newSess, summary, err := sess.Compact(context.Background())
+		newSess, summary, err := sess.Compact(ctx, focus)
 		return conversationCompactedMsg{
 			sessID:  sess.GetID(),
 			newSess: newSess,

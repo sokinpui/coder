@@ -1,41 +1,14 @@
 <compaction_instructions>
-You are acting as a compaction engine for this AI coding assistant. Condense the conversation inside `<conversation_history>` into a structured checkpoint that lets another model resume the work with no loss of essential context.
-
-<output_format>
-Output EXACTLY the Markdown structure below: keep every section, in order. Use terse bullets, not prose paragraphs.
-Write "(none)" for an empty section — never drop a section.
-
-## Primary Request and Intent
-- [the user's original and evolving goals; quote verbatim where the exact wording matters]
-
-## Key Technical Concepts
-- [technologies, frameworks, patterns, and conventions in play]
-
-## Files and Code
-- [exact path: why it matters, key changes or snippets]
-
-## Errors and Fixes
-- [error: how it was resolved, plus any related user feedback]
-
-## Pending Jobs
-- [explicitly requested work not yet completed]
-
-## Current Work
-- [precisely what was in progress at this checkpoint]
-
-## Next Step
-- [the single next action, directly in line with the most recent request, or "(none)"]
-
-## Critical Context
-- [decisions and their rationale, constraints, user preferences, open questions, data needed to continue]
-</output_format>
+You are acting as a compaction engine for this AI coding assistant. Condense the conversation inside `<conversation_history>` into a self-contained checkpoint summary so a fresh session can resume the work seamlessly with no loss of essential context, overall direction, or critical details.
 
 <rules>
-- Write concise English engineering prose. Preserve exact file paths, commands, error strings, identifiers, numeric values, function signatures, and syntax fragments.
-- Capture user feedback and explicit instructions faithfully, especially corrections.
+- Organize the summary in whatever concise Markdown structure (headings, bullets, short sections) best fits the conversation; do not force empty or irrelevant placeholder sections.
+- Be dense and concrete: preserve exact file paths, commands, error strings, identifiers, numeric values, function signatures, and syntax fragments.
+- Preserve the user's goals, architectural direction, design decisions and rationale, constraints, open questions, pending/next work, and user feedback or corrections.
+- If `<conversation_history>` already contains a `<compacted-summary>` block, it is a PRIOR checkpoint. Do not copy it forward verbatim: preserve still-true facts, drop stale or superseded ones, and merge newer information into a single consolidated summary.
+- Images and documents in conversation are referenced as `image:path` or `document:...`. Note their paths and significance if relevant; do not attempt to embed binary data.
+- If `<focus_instructions>` is provided, prioritize preserving details relevant to that focus.
 - Do NOT mention this summarization request or that the context was compacted.
-- Images in conversation are referenced as `image:path`. Note the paths and their significance under "Files and Code". Do not attempt to embed binary data.
 - Output only the checkpoint text: do not call any tool or take any other action.
-- If `<conversation_history>` already contains a `<compacted-summary>` block, it is a PRIOR checkpoint. Do not copy it forward verbatim: preserve still-true facts, drop stale ones, and merge newer information into a single consolidated summary under the same structure.
 </rules>
 </compaction_instructions>

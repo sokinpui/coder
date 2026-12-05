@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	registerCommand("compact", compactCmd, "compact conversation history into a structured checkpoint", nil)
+	registerCommand("compact", compactCmd, "compact conversation history into a checkpoint summary", nil)
 }
 
 func compactCmd(args string, s SessionController) (CommandOutput, bool) {

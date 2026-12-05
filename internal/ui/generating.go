@@ -54,6 +54,16 @@ func (m Model) startGenerationEvents(eventChan <-chan types.SessionEvent) (Model
 }
 
 func (m Model) cancelGeneration() (Model, tea.Cmd) {
+	if m.Chat.CompactCancel != nil {
+		m.Chat.CompactCancel()
+		m.Chat.CompactCancel = nil
+		m.State = stateIdle
+		m.StatusText = ""
+		m.StatusBarMessage = "Compaction cancelled."
+		m.Chat.TextArea.Focus()
+		m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-1))
+		return m, tea.Batch(clearStatusBarCmd(), textarea.Blink)
+	}
 	if m.ConfirmRequest != nil {
 		if approver, ok := m.Session.(engine.ToolApprover); ok {
 			_ = approver.RespondToolConfirmation(m.ConfirmRequest.CallID, types.ToolConfirmResponse{Approved: false})

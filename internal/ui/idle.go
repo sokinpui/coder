@@ -356,10 +356,18 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 		if resetInput {
 			m.Chat.TextArea.Reset()
 		}
+		if m.Chat.CompactCancel != nil {
+			m.Chat.CompactCancel()
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		m.Chat.CompactCancel = cancel
 		m.State = stateThinking
 		m.StatusText = "Compacting conversation"
 		m.Chat.StateStartTime = time.Now()
-		return m, tea.Batch(compactConversationCmd(m.Session), m.Chat.Spinner.Tick), true
+		if !m.shouldFocusTextArea() {
+			m.Chat.TextArea.Blur()
+		}
+		return m, tea.Batch(compactConversationCmd(ctx, m.Session, args), m.Chat.Spinner.Tick), true
 	}
 
 	return m, nil, false
