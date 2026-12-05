@@ -2,9 +2,11 @@ package ui
 
 import (
 	"strings"
+
+	tea "charm.land/bubbletea/v2"
 )
 
-func (m Model) View() string {
+func (m Model) renderView() string {
 	if m.Quitting {
 		return ""
 	}
@@ -23,6 +25,13 @@ func (m Model) View() string {
 	b.WriteString(m.StatusView())
 
 	return b.String()
+}
+
+func (m Model) View() tea.View {
+	v := tea.NewView(m.renderView())
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
+	return v
 }
 
 func (m Model) inputView() string {

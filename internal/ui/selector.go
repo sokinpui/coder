@@ -5,9 +5,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sahilm/fuzzy"
 	"github.com/sokinpui/coder/internal/ui/markdown"
@@ -55,7 +55,7 @@ type SelectorModel struct {
 	OnCancel       func(m Model) (tea.Model, tea.Cmd)
 	OnTabChange    func(m Model, newTab int) (tea.Model, tea.Cmd)
 	OnCursorChange func(m Model, current *SelectorItem) Model
-	KeyHandler     func(m Model, key tea.KeyMsg) (tea.Model, tea.Cmd, bool)
+	KeyHandler     func(m Model, key tea.KeyPressMsg) (tea.Model, tea.Cmd, bool)
 }
 
 func NewSelector() SelectorModel {
@@ -63,7 +63,10 @@ func NewSelector() SelectorModel {
 	ti.Placeholder = "Search..."
 	ti.Prompt = ""
 	ti.CharLimit = 156
-	ti.PlaceholderStyle = SearchPlaceholderStyle
+	styles := ti.Styles()
+	styles.Focused.Placeholder = SearchPlaceholderStyle
+	styles.Blurred.Placeholder = SearchPlaceholderStyle
+	ti.SetStyles(styles)
 
 	return SelectorModel{
 		SearchInput: ti,
@@ -464,14 +467,14 @@ func (s *SelectorOverlay) View(main *Model) string {
 	main.Selector.Width = modalWidth
 	main.Selector.Height = modalHeight
 	if main.Selector.ShowPreview {
-		main.Selector.SearchInput.Width = max(10, (modalWidth*45/100)-12)
+		main.Selector.SearchInput.SetWidth(max(10, (modalWidth*45/100)-12))
 	} else {
-		main.Selector.SearchInput.Width = modalWidth - 20
+		main.Selector.SearchInput.SetWidth(modalWidth - 20)
 	}
 
 	content := main.Selector.View(main)
 	if content == "" {
-		return main.View()
+		return main.renderView()
 	}
-	return OverlayCenter(content, main.View())
+	return OverlayCenter(content, main.renderView())
 }

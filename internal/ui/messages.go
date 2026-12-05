@@ -17,9 +17,9 @@ import (
 	"github.com/sokinpui/coder/internal/ui/markdown"
 	"github.com/sokinpui/coder/pkg/pti"
 
-	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/bubbles/textarea"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
 )
 
 func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
@@ -31,6 +31,19 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	}
 
 	switch msg := msg.(type) {
+	case tea.BackgroundColorMsg:
+		isDark := msg.IsDark()
+		setDarkTheme(isDark)
+		if markdown.SetDarkBackground(isDark) && !m.IsHibernated {
+			m.ClearCache()
+			if renderer, err := markdown.NewRenderer(m.Chat.Viewport.Width); err == nil {
+				m.GlamourRenderer = renderer
+			}
+			m.syncViewport(0)
+			return m, m.renderUncachedCmd(), true
+		}
+		return m, nil, true
+
 	case modelsFetchedMsg:
 		m.Chat.IsFetchingModels = false
 		if msg.err != nil {
@@ -734,9 +747,8 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		pasted := strings.ReplaceAll(strings.ReplaceAll(msg.content, "\r\n", " "), "\n", " ")
 		pasted = strings.ReplaceAll(pasted, "\r", " ")
 		var cmd tea.Cmd
-		m.CommandPalette.Input, cmd = m.CommandPalette.Input.Update(tea.KeyMsg{
-			Type:  tea.KeyRunes,
-			Runes: []rune(pasted),
+		m.CommandPalette.Input, cmd = m.CommandPalette.Input.Update(tea.PasteMsg{
+			Content: pasted,
 		})
 		if cleaned := CleanSGRLeakedText(m.CommandPalette.Input.Value()); cleaned != m.CommandPalette.Input.Value() {
 			m.CommandPalette.Input.SetValue(cleaned)

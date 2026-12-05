@@ -1,18 +1,19 @@
 package ui
 
 import (
-	"github.com/charmbracelet/bubbles/textarea"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/types"
 )
 
-func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
-	if msg.Type != tea.KeyCtrlC {
+func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+	keyStr := msg.String()
+	if keyStr != "ctrl+c" {
 		m.Chat.CtrlCPressed = false
 	}
 
-	if m.Chat.Selection.Active && (msg.Type == tea.KeyEsc || msg.String() == "esc") {
+	if m.Chat.Selection.Active && keyStr == "esc" {
 		m.Chat.Selection.Active = false
 		m.Chat.Selection.Dragging = false
 		return m, nil, true
@@ -31,7 +32,6 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		return m.handleKeyPressCommandPalette(msg)
 	}
 
-	keyStr := msg.String()
 	km := m.Keymap()
 
 	// Handle global keybindings first
@@ -48,7 +48,7 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		return newModel, cmd, true
 	case km.Suspend:
 		ClearKittyGraphics()
-		return m, tea.Sequence(tea.Suspend, tea.EnableMouseCellMotion), true
+		return m, tea.Suspend, true
 	case km.ScrollUp:
 		m.Chat.AutoScroll = false
 		m.Chat.Viewport.HalfPageUp()
@@ -116,18 +116,9 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 	return m, nil, false
 }
 
-func (m Model) handleKeyPressQuickView(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
-	switch msg.Type {
-	case tea.KeyEsc, tea.KeyCtrlC, tea.KeyEnter:
-		m.ActiveOverlay = overlayNone
-		if m.shouldFocusTextArea() {
-			m.Chat.TextArea.Focus()
-			return m, textarea.Blink, true
-		}
-		return m, nil, true
-	}
-
-	if msg.Type == tea.KeyRunes && msg.String() == "q" {
+func (m Model) handleKeyPressQuickView(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+	switch msg.String() {
+	case "esc", "ctrl+c", "enter", "q":
 		m.ActiveOverlay = overlayNone
 		if m.shouldFocusTextArea() {
 			m.Chat.TextArea.Focus()
@@ -140,7 +131,7 @@ func (m Model) handleKeyPressQuickView(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool
 	return m, cmd, true
 }
 
-func (m Model) handleKeyPressSelector(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+func (m Model) handleKeyPressSelector(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	if m.Selector.KeyHandler != nil {
 		if newMod, cmd, handled := m.Selector.KeyHandler(m, msg); handled {
 			return newMod, cmd, true
@@ -150,25 +141,26 @@ func (m Model) handleKeyPressSelector(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool)
 	prevGGPressed := m.Selector.GGPressed
 	m.Selector.GGPressed = false
 
+	keyStr := msg.String()
 	if m.Selector.IsSearching {
-		switch msg.Type {
-		case tea.KeyUp, tea.KeyCtrlK, tea.KeyCtrlP:
+		switch keyStr {
+		case "up", "ctrl+k", "ctrl+p":
 			m.moveSelectorCursor(-1)
 			return m, nil, true
-		case tea.KeyDown, tea.KeyCtrlJ, tea.KeyCtrlN:
+		case "down", "ctrl+j", "ctrl+n":
 			m.moveSelectorCursor(1)
 			return m, nil, true
-		case tea.KeyCtrlD:
+		case "ctrl+d":
 			if m.Selector.ShowPreview {
 				m.scrollPreview(4)
 				return m, nil, true
 			}
-		case tea.KeyCtrlU:
+		case "ctrl+u":
 			if m.Selector.ShowPreview {
 				m.Selector.PreviewOffset = max(0, m.Selector.PreviewOffset-4)
 				return m, nil, true
 			}
-		case tea.KeyEnter:
+		case "enter":
 			if m.Selector.IsLoading {
 				return m, nil, true
 			}
@@ -178,7 +170,7 @@ func (m Model) handleKeyPressSelector(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool)
 				return m, nil, true
 			}
 			return m.confirmSelector()
-		case tea.KeyEsc, tea.KeyCtrlC:
+		case "esc", "ctrl+c":
 			if len(m.Selector.Tabs) > 0 {
 				m.Selector.IsSearching = false
 				m.Selector.SearchInput.Blur()
@@ -187,12 +179,12 @@ func (m Model) handleKeyPressSelector(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool)
 				return m, nil, true
 			}
 			return m.cancelSelector()
-		case tea.KeyTab:
+		case "tab":
 			if m.Selector.IsLoading || !m.Selector.MultiSelect {
 				return m, nil, true
 			}
 			return m.toggleSelectorItem(1)
-		case tea.KeyShiftTab:
+		case "shift+tab":
 			if m.Selector.IsLoading || !m.Selector.MultiSelect {
 				return m, nil, true
 			}
@@ -205,14 +197,14 @@ func (m Model) handleKeyPressSelector(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool)
 		return m, cmd, true
 	}
 
-	switch msg.Type {
-	case tea.KeyTab, tea.KeyShiftTab:
+	switch keyStr {
+	case "tab", "shift+tab":
 		if m.Selector.IsLoading {
 			return m, nil, true
 		}
 		if len(m.Selector.Tabs) > 0 {
 			dir := 1
-			if msg.Type == tea.KeyShiftTab {
+			if keyStr == "shift+tab" {
 				dir = len(m.Selector.Tabs) - 1
 			}
 			nextTab := (m.Selector.ActiveTab + dir) % len(m.Selector.Tabs)
@@ -227,97 +219,86 @@ func (m Model) handleKeyPressSelector(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool)
 			return m, nil, true
 		}
 		dir := 1
-		if msg.Type == tea.KeyShiftTab {
+		if keyStr == "shift+tab" {
 			dir = -1
 		}
 		return m.toggleSelectorItem(dir)
 
-	case tea.KeyUp, tea.KeyCtrlK:
+	case "up", "ctrl+k", "k":
 		m.moveSelectorCursor(-1)
 		return m, nil, true
 
-	case tea.KeyDown, tea.KeyCtrlJ:
+	case "down", "ctrl+j", "j":
 		m.moveSelectorCursor(1)
 		return m, nil, true
 
-	case tea.KeyCtrlD:
+	case "ctrl+d":
 		if m.Selector.ShowPreview {
 			m.scrollPreview(4)
 			return m, nil, true
 		}
 
-	case tea.KeyCtrlU:
+	case "ctrl+u":
 		if m.Selector.ShowPreview {
 			m.Selector.PreviewOffset = max(0, m.Selector.PreviewOffset-4)
 			return m, nil, true
 		}
 
-	case tea.KeyEsc, tea.KeyCtrlC:
+	case "esc", "ctrl+c", "q":
 		return m.cancelSelector()
 
-	case tea.KeyEnter:
+	case "enter":
 		if m.Selector.IsLoading {
 			return m, nil, true
 		}
 		return m.confirmSelector()
 
-	case tea.KeyRunes:
-		switch string(msg.Runes) {
-		case "q":
-			return m.cancelSelector()
-		case "h":
-			if len(m.Selector.Tabs) > 0 && m.Selector.ActiveTab != 0 {
-				if m.Selector.OnTabChange != nil {
-					newMod, cmd := m.Selector.OnTabChange(m, 0)
-					return newMod, cmd, true
-				}
-				m.Selector.ActiveTab = 0
-				return m, nil, true
+	case "h":
+		if len(m.Selector.Tabs) > 0 && m.Selector.ActiveTab != 0 {
+			if m.Selector.OnTabChange != nil {
+				newMod, cmd := m.Selector.OnTabChange(m, 0)
+				return newMod, cmd, true
 			}
-		case "l":
-			if len(m.Selector.Tabs) > 0 && m.Selector.ActiveTab != 1 {
-				if m.Selector.OnTabChange != nil {
-					newMod, cmd := m.Selector.OnTabChange(m, 1)
-					return newMod, cmd, true
-				}
-				m.Selector.ActiveTab = 1
-				return m, nil, true
-			}
-		case "/":
-			if m.Selector.ShowSearch {
-				m.Selector.IsSearching = true
-				m.Selector.SearchInput.Focus()
-				m.Selector.SearchInput.Reset()
-				m.Selector.UpdateFilter()
-				return m, nil, true
-			}
-		case "g":
-			if prevGGPressed {
-				m.Selector.Cursor = 0
-				m = m.notifySelectorCursorChange()
-			} else {
-				m.Selector.GGPressed = true
-			}
-			return m, nil, true
-		case "G":
-			if len(m.Selector.FilteredItems) > 0 {
-				m.Selector.Cursor = len(m.Selector.FilteredItems) - 1
-				m = m.notifySelectorCursorChange()
-			}
-			return m, nil, true
-		case "u":
-			m.scrollSelectorHalfPage(false)
-			return m, nil, true
-		case "d":
-			m.scrollSelectorHalfPage(true)
-			return m, nil, true
-		case "j":
-			m.moveSelectorCursor(1)
-			return m, nil, true
-		case "k":
-			m.moveSelectorCursor(-1)
+			m.Selector.ActiveTab = 0
 			return m, nil, true
 		}
+	case "l":
+		if len(m.Selector.Tabs) > 0 && m.Selector.ActiveTab != 1 {
+			if m.Selector.OnTabChange != nil {
+				newMod, cmd := m.Selector.OnTabChange(m, 1)
+				return newMod, cmd, true
+			}
+			m.Selector.ActiveTab = 1
+			return m, nil, true
+		}
+	case "/":
+		if m.Selector.ShowSearch {
+			m.Selector.IsSearching = true
+			m.Selector.SearchInput.Focus()
+			m.Selector.SearchInput.Reset()
+			m.Selector.UpdateFilter()
+			return m, nil, true
+		}
+	case "g":
+		if prevGGPressed {
+			m.Selector.Cursor = 0
+			m = m.notifySelectorCursorChange()
+		} else {
+			m.Selector.GGPressed = true
+		}
+		return m, nil, true
+	case "G":
+		if len(m.Selector.FilteredItems) > 0 {
+			m.Selector.Cursor = len(m.Selector.FilteredItems) - 1
+			m = m.notifySelectorCursorChange()
+		}
+		return m, nil, true
+	case "u":
+		m.scrollSelectorHalfPage(false)
+		return m, nil, true
+	case "d":
+		m.scrollSelectorHalfPage(true)
+		return m, nil, true
 	}
 
 	return m, nil, true
@@ -410,7 +391,7 @@ func (m Model) toggleSelectorItem(dir int) (tea.Model, tea.Cmd, bool) {
 	return m, nil, true
 }
 
-func (m Model) handleKeyPressConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+func (m Model) handleKeyPressConfirm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	if m.ConfirmRequest == nil {
 		m.ActiveOverlay = overlayNone
 		return m, nil, true
@@ -423,21 +404,18 @@ func (m Model) handleKeyPressConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) 
 			_ = approver.RespondToolConfirmation(callID, resp)
 		}
 	}
-	switch msg.Type {
-	case tea.KeyCtrlC:
+	switch msg.String() {
+	case "ctrl+c":
 		newModel, cmd := m.cancelGeneration()
 		return newModel, cmd, true
-	case tea.KeyEsc:
+	case "esc":
 		respond(types.ToolConfirmResponse{Approved: false})
 		newModel, cmd := m.closeConfirmOverlay()
 		return newModel, cmd, true
-	case tea.KeyEnter:
+	case "enter":
 		respond(types.ToolConfirmResponse{Approved: true})
 		newModel, cmd := m.closeConfirmOverlay()
 		return newModel, cmd, true
-	}
-
-	switch msg.String() {
 	case "y", "Y":
 		respond(types.ToolConfirmResponse{Approved: true})
 		newModel, cmd := m.closeConfirmOverlay()

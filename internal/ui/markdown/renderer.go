@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
-	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/glamour/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -26,17 +26,31 @@ type poolKey struct {
 const maxRendererPools = 4
 
 var (
-	poolMu    sync.RWMutex
-	pools     = make(map[poolKey]*sync.Pool)
-	poolOrder []poolKey
+	poolMu         sync.RWMutex
+	pools          = make(map[poolKey]*sync.Pool)
+	poolOrder      []poolKey
+	darkBackground atomic.Bool
 )
+
+func init() {
+	darkBackground.Store(true)
+}
+
+func IsDarkBackground() bool {
+	return darkBackground.Load()
+}
+
+func SetDarkBackground(isDark bool) bool {
+	prev := darkBackground.Swap(isDark)
+	return prev != isDark
+}
 
 func getRendererPool(width int) *sync.Pool {
 	if width <= 0 {
 		width = 80
 	}
 
-	isDark := lipgloss.HasDarkBackground()
+	isDark := IsDarkBackground()
 	key := poolKey{width: width, isDark: isDark}
 
 	poolMu.RLock()

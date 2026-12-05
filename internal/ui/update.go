@@ -3,13 +3,14 @@ package ui
 import (
 	"time"
 
-	"github.com/charmbracelet/bubbles/textarea"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
 )
 
 func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{
 		textarea.Blink,
+		tea.RequestBackgroundColor,
 		fetchModelsCmd(m.Session.GetConfig()),
 		m.Chat.Spinner.Tick,
 		m.updateTokenCountCmd(),
@@ -40,7 +41,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	if mouseMsg, ok := msg.(tea.MouseMsg); ok {
 		var wakeCmd tea.Cmd
-		if mouseMsg.Action != tea.MouseActionMotion {
+		if _, isMotion := mouseMsg.(tea.MouseMotionMsg); !isMotion {
 			m.LastActivityAt = time.Now()
 			if m.IsHibernated {
 				m, wakeCmd = m.wakeFromHibernation()
@@ -52,13 +53,46 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// Reset cycling flag on any key press that is not Tab.
 	var wakeCmd tea.Cmd
-	key, isKey := msg.(tea.KeyMsg)
+	if pasteMsg, ok := msg.(tea.PasteMsg); ok {
+		m.LastActivityAt = time.Now()
+		if m.IsHibernated {
+			m, wakeCmd = m.wakeFromHibernation()
+		}
+		switch m.ActiveOverlay {
+		case overlayBtw:
+			m.Btw.Input, cmd = m.Btw.Input.Update(pasteMsg)
+			if cleaned := CleanSGRLeakedText(m.Btw.Input.Value()); cleaned != m.Btw.Input.Value() {
+				m.Btw.Input.SetValue(cleaned)
+			}
+			m.Btw.layout(m.Width, m.Height)
+			return m, tea.Batch(wakeCmd, cmd)
+		case overlayCommandPalette:
+			prevVal := m.CommandPalette.Input.Value()
+			m.CommandPalette.Input, cmd = m.CommandPalette.Input.Update(pasteMsg)
+			if cleaned := CleanSGRLeakedText(m.CommandPalette.Input.Value()); cleaned != m.CommandPalette.Input.Value() {
+				m.CommandPalette.Input.SetValue(cleaned)
+			}
+			if m.CommandPalette.Input.Value() != prevVal {
+				m.CommandPalette.updateSuggestions(m)
+			}
+			return m, tea.Batch(wakeCmd, cmd)
+		case overlaySelector:
+			if m.Selector.IsSearching {
+				m.Selector.SearchInput, cmd = m.Selector.SearchInput.Update(pasteMsg)
+				m.Selector.UpdateFilter()
+				return m, tea.Batch(wakeCmd, cmd)
+			}
+			return m, wakeCmd
+		}
+	}
+
+	key, isKey := msg.(tea.KeyPressMsg)
 	if isKey {
 		m.LastActivityAt = time.Now()
 		if m.IsHibernated {
 			m, wakeCmd = m.wakeFromHibernation()
 		}
-		if key.Type != tea.KeyTab && key.Type != tea.KeyShiftTab {
+		if key.Code != tea.KeyTab {
 			m.Chat.IsCyclingCompletions = false
 		}
 	}
@@ -72,8 +106,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			keyStr == km.ScrollDown ||
 			keyStr == "up" ||
 			keyStr == "down" ||
-			k.Type == tea.KeyPgUp ||
-			k.Type == tea.KeyPgDown {
+			keyStr == "pgup" ||
+			keyStr == "pgdown" {
 			isScrollOnly = true
 		}
 	}

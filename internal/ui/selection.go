@@ -1,13 +1,10 @@
 package ui
 
 import (
-	"encoding/base64"
-	"fmt"
-	"os"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textarea"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sokinpui/coder/internal/clipboard"
 )
@@ -47,13 +44,13 @@ func (m Model) handleWheelScroll(lines int) (tea.Model, tea.Cmd) {
 	}
 
 	if m.ActiveOverlay == overlayBtw {
-		if lines < 0 && m.Btw.Viewport.YOffset > 0 {
+		if lines < 0 && m.Btw.Viewport.YOffset() > 0 {
 			m.Btw.AutoScroll = false
-			m.Btw.Viewport.LineUp(-lines)
+			m.Btw.Viewport.ScrollUp(-lines)
 			return m, nil
 		}
 		if lines > 0 && !m.Btw.Viewport.AtBottom() {
-			m.Btw.Viewport.LineDown(lines)
+			m.Btw.Viewport.ScrollDown(lines)
 			if m.Btw.Viewport.AtBottom() {
 				m.Btw.AutoScroll = true
 			}
@@ -66,12 +63,12 @@ func (m Model) handleWheelScroll(lines int) (tea.Model, tea.Cmd) {
 		if m.QuickView == nil {
 			return m, nil
 		}
-		if lines < 0 && m.QuickView.Viewport.YOffset > 0 {
-			m.QuickView.Viewport.LineUp(-lines)
+		if lines < 0 && m.QuickView.Viewport.YOffset() > 0 {
+			m.QuickView.Viewport.ScrollUp(-lines)
 			return m, nil
 		}
 		if lines > 0 && !m.QuickView.Viewport.AtBottom() {
-			m.QuickView.Viewport.LineDown(lines)
+			m.QuickView.Viewport.ScrollDown(lines)
 			return m, nil
 		}
 		return m, nil
@@ -109,30 +106,36 @@ func (m Model) handleWheelScroll(lines int) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	mouse := msg.Mouse()
+
 	if m.ActiveOverlay == overlayQuickView {
 		if m.QuickView == nil {
 			return m, nil
 		}
-		if msg.Button == tea.MouseButtonWheelUp {
-			return m.handleWheelScroll(-2)
-		}
-		if msg.Button == tea.MouseButtonWheelDown {
-			return m.handleWheelScroll(2)
-		}
-		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
-			quickViewWidth := m.Width * 3 / 4
-			quickViewHeight := m.Height * 3 / 4
-			xStart := (m.Width - quickViewWidth) / 2
-			xEnd := xStart + quickViewWidth
-			yStart := (m.Height - quickViewHeight) / 2
-			yEnd := yStart + quickViewHeight
-			if msg.X < xStart || msg.X >= xEnd || msg.Y < yStart || msg.Y >= yEnd {
-				m.ActiveOverlay = overlayNone
-				if m.State == stateIdle {
-					m.Chat.TextArea.Focus()
-					return m, textarea.Blink
+		switch mEv := msg.(type) {
+		case tea.MouseWheelMsg:
+			if mEv.Button == tea.MouseWheelUp {
+				return m.handleWheelScroll(-2)
+			}
+			if mEv.Button == tea.MouseWheelDown {
+				return m.handleWheelScroll(2)
+			}
+		case tea.MouseClickMsg:
+			if mEv.Button == tea.MouseLeft {
+				quickViewWidth := m.Width * 3 / 4
+				quickViewHeight := m.Height * 3 / 4
+				xStart := (m.Width - quickViewWidth) / 2
+				xEnd := xStart + quickViewWidth
+				yStart := (m.Height - quickViewHeight) / 2
+				yEnd := yStart + quickViewHeight
+				if mouse.X < xStart || mouse.X >= xEnd || mouse.Y < yStart || mouse.Y >= yEnd {
+					m.ActiveOverlay = overlayNone
+					if m.State == stateIdle {
+						m.Chat.TextArea.Focus()
+						return m, textarea.Blink
+					}
+					return m, nil
 				}
-				return m, nil
 			}
 		}
 		return m, nil
@@ -142,15 +145,17 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if msg.Button == tea.MouseButtonWheelUp {
-		return m.handleWheelScroll(-2)
+	if wheelMsg, ok := msg.(tea.MouseWheelMsg); ok {
+		if wheelMsg.Button == tea.MouseWheelUp {
+			return m.handleWheelScroll(-2)
+		}
+		if wheelMsg.Button == tea.MouseWheelDown {
+			return m.handleWheelScroll(2)
+		}
+		return m, nil
 	}
 
-	if msg.Button == tea.MouseButtonWheelDown {
-		return m.handleWheelScroll(2)
-	}
-
-	if msg.Action == tea.MouseActionMotion && !m.Chat.Selection.Dragging {
+	if _, ok := msg.(tea.MouseMotionMsg); ok && !m.Chat.Selection.Dragging {
 		return m, nil
 	}
 
@@ -158,13 +163,13 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		(&m).syncViewport(0)
 	}
 
-	switch msg.Action {
-	case tea.MouseActionPress:
-		if msg.Button != tea.MouseButtonLeft {
+	switch msg.(type) {
+	case tea.MouseClickMsg:
+		if mouse.Button != tea.MouseLeft {
 			return m, nil
 		}
 
-		if msg.Y >= m.Chat.Viewport.Height {
+		if mouse.Y >= m.Chat.Viewport.Height {
 			if !m.Chat.TextArea.Focused() && m.shouldFocusTextArea() {
 				m.Chat.TextArea.Focus()
 			}
@@ -175,8 +180,8 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 
 		m.Chat.AutoScroll = false
 		flushCmd := (&m).flushDirtyViewportIfNearBottom(0)
-		absRow := m.Chat.Viewport.YOffset + msg.Y
-		col := max(0, msg.X)
+		absRow := m.Chat.Viewport.YOffset + mouse.Y
+		col := max(0, mouse.X)
 		m.Chat.Selection = TextSelection{
 			Active:   true,
 			Dragging: true,
@@ -186,23 +191,23 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		(&m).ensureLineMetasForRange(absRow, absRow, false)
 		return m, flushCmd
 
-	case tea.MouseActionMotion:
+	case tea.MouseMotionMsg:
 		if !m.Chat.Selection.Dragging {
 			return m, nil
 		}
 
 		var flushCmd tea.Cmd
 		prevYOffset := m.Chat.Viewport.YOffset
-		if msg.Y <= 0 {
+		if mouse.Y <= 0 {
 			m.Chat.Viewport.LineUp(1)
-		} else if msg.Y >= m.Chat.Viewport.Height-1 {
+		} else if mouse.Y >= m.Chat.Viewport.Height-1 {
 			flushCmd = (&m).flushDirtyViewportIfNearBottom(1)
 			m.Chat.Viewport.LineDown(1)
 		}
 
-		clampedY := max(0, min(msg.Y, m.Chat.Viewport.Height-1))
+		clampedY := max(0, min(mouse.Y, m.Chat.Viewport.Height-1))
 		absRow := m.Chat.Viewport.YOffset + clampedY
-		col := max(0, msg.X)
+		col := max(0, mouse.X)
 
 		if absRow == m.Chat.Selection.End.Row && col == m.Chat.Selection.End.Col && m.Chat.Viewport.YOffset == prevYOffset {
 			return m, flushCmd
@@ -215,14 +220,14 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, flushCmd
 
-	case tea.MouseActionRelease:
+	case tea.MouseReleaseMsg:
 		if !m.Chat.Selection.Dragging {
 			return m, nil
 		}
 
-		clampedY := max(0, min(msg.Y, m.Chat.Viewport.Height-1))
+		clampedY := max(0, min(mouse.Y, m.Chat.Viewport.Height-1))
 		absRow := m.Chat.Viewport.YOffset + clampedY
-		col := max(0, msg.X)
+		col := max(0, mouse.X)
 		m.Chat.Selection.End = SelectionPoint{Row: absRow, Col: col}
 
 		m.Chat.Selection.Dragging = false
@@ -424,6 +429,7 @@ func (m Model) copySelectedText() (Model, tea.Cmd) {
 
 	return m, tea.Batch(
 		copyToClipboardCmd(text, copyCmdStr),
+		tea.SetClipboard(text),
 		clearStatusBarCmd(),
 	)
 }
@@ -431,16 +437,6 @@ func (m Model) copySelectedText() (Model, tea.Cmd) {
 func copyToClipboardCmd(text, customCmd string) tea.Cmd {
 	return func() tea.Msg {
 		_ = clipboard.Copy(text, customCmd)
-		emitOSC52(text)
 		return nil
 	}
-}
-
-func emitOSC52(text string) {
-	b64 := base64.StdEncoding.EncodeToString([]byte(text))
-	osc := fmt.Sprintf("\x1b]52;c;%s\x07", b64)
-	if os.Getenv("TMUX") != "" {
-		osc = fmt.Sprintf("\x1bPtmux;\x1b\x1b]52;c;%s\x07\x1b\\", b64)
-	}
-	writeTerminalSequence(osc)
 }

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/clipboard"
 	"github.com/sokinpui/coder/internal/config"
 	"github.com/sokinpui/coder/internal/project"

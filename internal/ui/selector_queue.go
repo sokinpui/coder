@@ -3,8 +3,8 @@ package ui
 import (
 	"fmt"
 
-	"github.com/charmbracelet/bubbles/textarea"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
 )
 
 const queueSelectorTag = "queue"
@@ -34,7 +34,7 @@ func (m Model) openQueueSelector() (Model, tea.Cmd) {
 		OnCursorChange: func(mod Model, current *SelectorItem) Model {
 			return mod.updateQueuePreview(current)
 		},
-		KeyHandler: func(mod Model, keyMsg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+		KeyHandler: func(mod Model, keyMsg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return mod.handleQueueKey(keyMsg)
 		},
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
@@ -63,7 +63,7 @@ func (m Model) openQueueSelector() (Model, tea.Cmd) {
 	})
 }
 
-func (m Model) handleQueueKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+func (m Model) handleQueueKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	if m.Selector.IsSearching {
 		return m, nil, false
 	}

@@ -8,8 +8,8 @@ import (
 	"github.com/sokinpui/coder/internal/engine/commands"
 	"github.com/sokinpui/coder/internal/types"
 
-	"github.com/charmbracelet/bubbles/textarea"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
 )
 
 func (m Model) startGenerationEvents(eventChan <-chan types.SessionEvent) (Model, tea.Cmd) {
@@ -97,24 +97,24 @@ func (m Model) cancelGeneration() (Model, tea.Cmd) {
 	return m, tea.Batch(textarea.Blink, m.updateTokenCountCmd(), m.renderUncachedCmd(), saveConversationCmd(m.Session))
 }
 
-func (m Model) handleKeyPressGenerating(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+func (m Model) handleKeyPressGenerating(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	keyStr := msg.String()
 	km := m.Keymap()
 
-	switch msg.Type {
-	case tea.KeyCtrlC:
+	switch keyStr {
+	case "ctrl+c":
 		newModel, cmd := m.cancelGeneration()
 		return newModel, cmd, true
-	case tea.KeyCtrlN:
+	case "ctrl+n":
 		newModel, cmd := m.newSession("")
 		newModel.State = stateIdle
 		return newModel, cmd, true
-	case tea.KeyEscape:
+	case "esc":
 		newModel, cmd := m.openAtomicMsgMode()
 		return newModel, cmd, true
 	}
 
-	if m.canInputWhileStreaming() && msg.Type == tea.KeyEnter {
+	if m.canInputWhileStreaming() && keyStr == "enter" {
 		input := m.Chat.TextArea.Value()
 		if commands.IsCommand(input) {
 			if cmdName, args, isCmd := commands.ParseCommand(input); isCmd && cmdName == "queue" {

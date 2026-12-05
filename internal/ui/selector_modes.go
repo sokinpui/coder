@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/engine/agent/skills"
 	"github.com/sokinpui/coder/internal/engine/commands"
@@ -39,7 +39,7 @@ type SelectorConfig struct {
 	OnCancel           func(m Model) (tea.Model, tea.Cmd)
 	OnTabChange        func(m Model, newTab int) (tea.Model, tea.Cmd)
 	OnCursorChange     func(m Model, current *SelectorItem) Model
-	KeyHandler         func(m Model, key tea.KeyMsg) (tea.Model, tea.Cmd, bool)
+	KeyHandler         func(m Model, key tea.KeyPressMsg) (tea.Model, tea.Cmd, bool)
 }
 
 func (m Model) openGenericSelector(cfg SelectorConfig) (Model, tea.Cmd) {

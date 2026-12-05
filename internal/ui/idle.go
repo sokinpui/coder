@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/engine/commands"
 	"github.com/sokinpui/coder/internal/project"
@@ -395,19 +395,19 @@ func (m Model) toggleKittyImage(args string) Model {
 	return m
 }
 
-func (m Model) handleKeyPressIdle(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+func (m Model) handleKeyPressIdle(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	keyStr := msg.String()
 	km := m.Keymap()
 
-	switch msg.Type {
-	case tea.KeyUp, tea.KeyDown:
+	switch keyStr {
+	case "up", "down":
 		numCommands := len(m.Chat.PaletteFilteredCommands)
 		numArgs := len(m.Chat.PaletteFilteredArguments)
 		totalItems := numCommands + numArgs
 		isPaletteActive := m.Chat.ShowPalette && totalItems > 0
 
 		if isPaletteActive {
-			if msg.Type == tea.KeyUp {
+			if keyStr == "up" {
 				m.Chat.PaletteCursor = (m.Chat.PaletteCursor - 1 + totalItems) % totalItems
 			} else {
 				m.Chat.PaletteCursor = (m.Chat.PaletteCursor + 1) % totalItems
@@ -417,7 +417,7 @@ func (m Model) handleKeyPressIdle(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 
-		if msg.Type == tea.KeyDown {
+		if keyStr == "down" {
 			// If on the last line of the text area, move cursor to the end.
 			if m.Chat.TextArea.Line() == m.Chat.TextArea.LineCount()-1 {
 				m.Chat.TextArea.CursorEnd()
@@ -425,7 +425,7 @@ func (m Model) handleKeyPressIdle(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			}
 		}
 
-	case tea.KeyCtrlC:
+	case "ctrl+c":
 		if m.Chat.CtrlCPressed {
 			m.Quitting = true
 			return m, tea.Quit, true
@@ -433,7 +433,7 @@ func (m Model) handleKeyPressIdle(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		m.Chat.CtrlCPressed = true
 		return m, ctrlCTimeout(), true
 
-	case tea.KeyTab, tea.KeyShiftTab:
+	case "tab", "shift+tab":
 		numCommands := len(m.Chat.PaletteFilteredCommands)
 		numArgs := len(m.Chat.PaletteFilteredArguments)
 		totalItems := numCommands + numArgs
@@ -442,11 +442,11 @@ func (m Model) handleKeyPressIdle(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		switch {
 		case isPaletteActive:
 			if !m.Chat.IsCyclingCompletions {
-				if msg.Type == tea.KeyShiftTab {
+				if keyStr == "shift+tab" {
 					m.Chat.PaletteCursor = totalItems - 1
 				}
 			} else {
-				if msg.Type == tea.KeyTab {
+				if keyStr == "tab" {
 					m.Chat.PaletteCursor = (m.Chat.PaletteCursor + 1) % totalItems
 				} else {
 					m.Chat.PaletteCursor = (m.Chat.PaletteCursor - 1 + totalItems) % totalItems
@@ -456,14 +456,14 @@ func (m Model) handleKeyPressIdle(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			m = m.applyPaletteSelection()
 			return m, nil, true
 
-		case msg.Type == tea.KeyTab:
+		case keyStr == "tab":
 			m.Chat.TextArea.InsertString("  ")
 			m = m.updateLayout()
 			return m, nil, true
 		}
 		return m, nil, true
 
-	case tea.KeyEnter:
+	case "enter":
 		totalItems := len(m.Chat.PaletteFilteredCommands) + len(m.Chat.PaletteFilteredArguments)
 		if m.Chat.ShowPalette && totalItems == 1 {
 			var selectedItem string
@@ -581,8 +581,8 @@ func (m Model) showQuickView(cmdName string) (tea.Model, tea.Cmd) {
 	res, _, _ := commands.ProcessCommand(cmdName, ctrl)
 	quickViewWidth := m.Width * 3 / 4
 	quickViewHeight := m.Height * 3 / 4
-	m.QuickView.Viewport.Width = quickViewWidth - PaletteContainerStyle.GetHorizontalFrameSize()
-	m.QuickView.Viewport.Height = quickViewHeight - PaletteContainerStyle.GetVerticalFrameSize()
+	m.QuickView.Viewport.SetWidth(quickViewWidth - PaletteContainerStyle.GetHorizontalFrameSize())
+	m.QuickView.Viewport.SetHeight(quickViewHeight - PaletteContainerStyle.GetVerticalFrameSize())
 	m.QuickView.GlamourRenderer = m.GlamourRenderer
 	m.QuickView.SetMessages([]types.Message{
 		{Type: types.CommandResultMessage, Content: res.Payload},

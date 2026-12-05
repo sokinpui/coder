@@ -5,8 +5,8 @@ import (
 	"github.com/sokinpui/coder/internal/ui/markdown"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
 )
 
 type QuickViewModel struct {
@@ -17,7 +17,7 @@ type QuickViewModel struct {
 }
 
 func NewQuickView() *QuickViewModel {
-	vp := viewport.New(80, 20) // Initial size, will be updated
+	vp := viewport.New(viewport.WithWidth(80), viewport.WithHeight(20)) // Initial size, will be updated
 	return &QuickViewModel{
 		Viewport:    vp,
 		needsRender: false,
@@ -42,7 +42,7 @@ func (m *QuickViewModel) Update(msg tea.Msg) tea.Cmd {
 func (m *QuickViewModel) renderContent() string {
 	var parts []string
 	for _, msg := range m.messages {
-		rendered := RenderMessage(msg, m.Viewport.Width, m.GlamourRenderer)
+		rendered := RenderMessage(msg, m.Viewport.Width(), m.GlamourRenderer)
 		if rendered != "" {
 			parts = append(parts, rendered)
 		}
@@ -64,8 +64,8 @@ func (f *QuickViewOverlay) View(main *Model) string {
 	quickViewWidth := main.Width * 3 / 4
 	quickViewHeight := main.Height * 3 / 4
 
-	main.QuickView.Viewport.Width = quickViewWidth - PaletteContainerStyle.GetHorizontalFrameSize()
-	main.QuickView.Viewport.Height = quickViewHeight - PaletteContainerStyle.GetVerticalFrameSize()
+	main.QuickView.Viewport.SetWidth(quickViewWidth - PaletteContainerStyle.GetHorizontalFrameSize())
+	main.QuickView.Viewport.SetHeight(quickViewHeight - PaletteContainerStyle.GetVerticalFrameSize())
 	main.QuickView.GlamourRenderer = main.GlamourRenderer
 
 	if main.QuickView.needsRender {
@@ -76,8 +76,8 @@ func (f *QuickViewOverlay) View(main *Model) string {
 
 	quickViewContent := main.QuickView.View()
 	if quickViewContent == "" {
-		return main.View()
+		return main.renderView()
 	}
 
-	return OverlayCenter(quickViewContent, main.View())
+	return OverlayCenter(quickViewContent, main.renderView())
 }

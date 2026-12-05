@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/sokinpui/coder/internal/clipboard"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/types"
@@ -39,11 +39,13 @@ func NewBtwModel() BtwModel {
 	ta.ShowLineNumbers = false
 	ta.CharLimit = 0
 	ta.SetHeight(1)
-	ta.FocusedStyle.CursorLine = lipgloss.NewStyle()
+	taStyles := ta.Styles()
+	taStyles.Focused.CursorLine = lipgloss.NewStyle()
+	ta.SetStyles(taStyles)
 
 	return BtwModel{
 		Input:       ta,
-		Viewport:    viewport.New(60, 12),
+		Viewport:    viewport.New(viewport.WithWidth(60), viewport.WithHeight(12)),
 		RenderCache: make(map[int]markdown.CachedRender),
 		AutoScroll:  true,
 	}
@@ -79,8 +81,8 @@ func (b *BtwModel) layout(totalWidth, totalHeight int) {
 	statusHeight := 1
 	vpHeight := max(3, innerHeight-headerHeight-inputBoxHeight-statusHeight)
 
-	b.Viewport.Width = innerWidth
-	b.Viewport.Height = vpHeight
+	b.Viewport.SetWidth(innerWidth)
+	b.Viewport.SetHeight(vpHeight)
 }
 
 func (b *BtwModel) renderConversation(spinnerView string) string {
@@ -88,7 +90,7 @@ func (b *BtwModel) renderConversation(spinnerView string) string {
 		return ToolMutedStyle.Render("Ask a side question using current context without interrupting or saving to history.")
 	}
 
-	width := max(20, b.Viewport.Width)
+	width := max(20, b.Viewport.Width())
 	var parts []string
 	for i, msg := range b.Messages {
 		switch msg.Type {
@@ -177,7 +179,7 @@ func (o *BtwOverlay) View(main *Model) string {
 	)
 
 	modal := PaletteContainerStyle.Width(main.Btw.Width).Render(body)
-	return OverlayCenter(modal, main.View())
+	return OverlayCenter(modal, main.renderView())
 }
 
 func (m Model) openBtwOverlay(initialQuestion string) (Model, tea.Cmd, bool) {
@@ -269,16 +271,16 @@ func (m Model) closeBtwOverlay() (Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) handleKeyPressBtw(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+func (m Model) handleKeyPressBtw(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	km := m.Keymap()
 	keyStr := msg.String()
 
-	switch msg.Type {
-	case tea.KeyEsc:
+	switch keyStr {
+	case "esc":
 		newModel, cmd := m.closeBtwOverlay()
 		return newModel, cmd, true
 
-	case tea.KeyCtrlC:
+	case "ctrl+c":
 		if m.Btw.IsStreaming {
 			if m.Btw.CancelFunc != nil {
 				m.Btw.CancelFunc()
@@ -297,25 +299,21 @@ func (m Model) handleKeyPressBtw(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		newModel, cmd := m.closeBtwOverlay()
 		return newModel, cmd, true
 
-	case tea.KeyPgUp:
+	case "pgup", km.ScrollUp:
 		m.Btw.AutoScroll = false
-		m.Btw.Viewport.PageUp()
+		if keyStr == "pgup" {
+			m.Btw.Viewport.PageUp()
+		} else {
+			m.Btw.Viewport.HalfPageUp()
+		}
 		return m, nil, true
 
-	case tea.KeyPgDown:
-		m.Btw.Viewport.PageDown()
-		m.Btw.AutoScroll = m.Btw.Viewport.AtBottom()
-		return m, nil, true
-	}
-
-	switch keyStr {
-	case km.ScrollUp:
-		m.Btw.AutoScroll = false
-		m.Btw.Viewport.HalfPageUp()
-		return m, nil, true
-
-	case km.ScrollDown:
-		m.Btw.Viewport.HalfPageDown()
+	case "pgdown", km.ScrollDown:
+		if keyStr == "pgdown" {
+			m.Btw.Viewport.PageDown()
+		} else {
+			m.Btw.Viewport.HalfPageDown()
+		}
 		m.Btw.AutoScroll = m.Btw.Viewport.AtBottom()
 		return m, nil, true
 
@@ -323,7 +321,7 @@ func (m Model) handleKeyPressBtw(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		return m, btwPasteCmd(), true
 	}
 
-	if (msg.Type == tea.KeyEnter && !msg.Alt) || keyStr == km.Submit {
+	if (msg.Code == tea.KeyEnter && !msg.Mod.Contains(tea.ModAlt)) || keyStr == km.Submit {
 		if m.Btw.IsStreaming {
 			return m, nil, true
 		}

@@ -3,8 +3,8 @@ package ui
 import (
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/sokinpui/coder/internal/engine/commands"
 )
 
@@ -20,10 +20,11 @@ func (m Model) updateComponents(msg tea.Msg) (Model, tea.Cmd) {
 
 	isRuneKey := false
 	isViewportNavKey := false
-	if key, ok := msg.(tea.KeyMsg); ok {
-		switch key.Type {
-		case tea.KeyRunes, tea.KeySpace:
+	if key, ok := msg.(tea.KeyPressMsg); ok {
+		if len(key.Text) > 0 || key.Code == tea.KeySpace {
 			isRuneKey = true
+		}
+		switch key.Code {
 		case tea.KeyUp, tea.KeyDown, tea.KeyLeft, tea.KeyRight, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd:
 			isViewportNavKey = true
 		}
@@ -43,9 +44,9 @@ func (m Model) updateComponents(msg tea.Msg) (Model, tea.Cmd) {
 		}
 	} else {
 		oldY := m.Chat.Viewport.YOffset
-		key, isKey := msg.(tea.KeyMsg)
+		key, isKey := msg.(tea.KeyPressMsg)
 		if isKey && m.Chat.ViewportDirty {
-			if key.Type == tea.KeyEnd {
+			if key.Code == tea.KeyEnd {
 				if flushCmd := m.flushDirtyViewport(); flushCmd != nil {
 					cmds = append(cmds, flushCmd)
 				}

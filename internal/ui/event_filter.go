@@ -5,8 +5,9 @@ import (
 	"strconv"
 	"sync"
 	"time"
+	"unicode/utf8"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 var (
@@ -55,18 +56,26 @@ func (filter *sgrSequenceFilter) Filter(tm tea.Model, msg tea.Msg) tea.Msg {
 		return filter.handleMouse(tm, mouseMsg)
 	}
 
-	keyMsg, ok := msg.(tea.KeyMsg)
+	if pasteMsg, ok := msg.(tea.PasteMsg); ok {
+		cleaned := CleanSGRLeakedText(pasteMsg.Content)
+		if cleaned == "" {
+			return nil
+		}
+		return tea.PasteMsg{Content: cleaned}
+	}
+
+	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return msg
 	}
 
-	if keyMsg.Type != tea.KeyRunes || len(keyMsg.Runes) == 0 {
+	if len(keyMsg.Text) == 0 {
 		filter.pending = ""
 		return keyMsg
 	}
 
-	raw := string(keyMsg.Runes)
-	if keyMsg.Alt && raw == "[" {
+	raw := keyMsg.Text
+	if keyMsg.Mod.Contains(tea.ModAlt) && raw == "[" {
 		filter.pending = "["
 		return nil
 	}
@@ -104,36 +113,39 @@ func (filter *sgrSequenceFilter) Filter(tm tea.Model, msg tea.Msg) tea.Msg {
 		return nil
 	}
 
-	if cleaned == raw && !keyMsg.Alt {
+	if cleaned == raw && !keyMsg.Mod.Contains(tea.ModAlt) {
 		return keyMsg
 	}
 
-	return tea.KeyMsg{
-		Type:  tea.KeyRunes,
-		Runes: []rune(cleaned),
+	firstRune, _ := utf8.DecodeRuneInString(cleaned)
+	return tea.KeyPressMsg{
+		Code: firstRune,
+		Text: cleaned,
 	}
 }
 
 func (filter *sgrSequenceFilter) handleMouse(tm tea.Model, mouseMsg tea.MouseMsg) tea.Msg {
-	if mouseMsg.Action == tea.MouseActionMotion {
+	mouse := mouseMsg.Mouse()
+	if _, isMotion := mouseMsg.(tea.MouseMotionMsg); isMotion {
 		main := extractMainModel(tm)
 		if main == nil || !main.Chat.Selection.Dragging {
 			filter.resetMotion()
 			return nil
 		}
 		vpHeight := main.Chat.Viewport.Height
-		atTopEdge := mouseMsg.Y <= 0 && main.Chat.Viewport.YOffset > 0
-		atBottomEdge := mouseMsg.Y >= vpHeight-1 && !main.Chat.Viewport.AtBottom()
-		if !atTopEdge && !atBottomEdge && filter.isDuplicateMotion(mouseMsg.X, mouseMsg.Y) {
+		atTopEdge := mouse.Y <= 0 && main.Chat.Viewport.YOffset > 0
+		atBottomEdge := mouse.Y >= vpHeight-1 && !main.Chat.Viewport.AtBottom()
+		if !atTopEdge && !atBottomEdge && filter.isDuplicateMotion(mouse.X, mouse.Y) {
 			return nil
 		}
-		filter.recordMotion(mouseMsg.X, mouseMsg.Y)
+		filter.recordMotion(mouse.X, mouse.Y)
 		return mouseMsg
 	}
 
 	filter.resetMotion()
 
-	if mouseMsg.Button != tea.MouseButtonWheelUp && mouseMsg.Button != tea.MouseButtonWheelDown {
+	wheelMsg, isWheel := mouseMsg.(tea.MouseWheelMsg)
+	if !isWheel || (wheelMsg.Button != tea.MouseWheelUp && wheelMsg.Button != tea.MouseWheelDown) {
 		filter.flushPending()
 		return mouseMsg
 	}
@@ -144,11 +156,11 @@ func (filter *sgrSequenceFilter) handleMouse(tm tea.Model, mouseMsg tea.MouseMsg
 	}
 
 	step := 2
-	if mouseMsg.Button == tea.MouseButtonWheelUp {
+	if wheelMsg.Button == tea.MouseWheelUp {
 		step = -2
 	}
 
-	return filter.coalesceWheel(step, mouseMsg.X, mouseMsg.Y)
+	return filter.coalesceWheel(step, wheelMsg.X, wheelMsg.Y)
 }
 
 func (filter *sgrSequenceFilter) coalesceWheel(step, x, y int) tea.Msg {
@@ -213,18 +225,16 @@ func parseSGRMouseMsg(s string) (tea.Msg, bool) {
 
 	switch btn {
 	case 64:
-		return tea.MouseMsg{
+		return tea.MouseWheelMsg{
 			X:      x,
 			Y:      y,
-			Button: tea.MouseButtonWheelUp,
-			Action: tea.MouseActionPress,
+			Button: tea.MouseWheelUp,
 		}, true
 	case 65:
-		return tea.MouseMsg{
+		return tea.MouseWheelMsg{
 			X:      x,
 			Y:      y,
-			Button: tea.MouseButtonWheelDown,
-			Action: tea.MouseActionPress,
+			Button: tea.MouseWheelDown,
 		}, true
 	default:
 		return nil, true
@@ -232,7 +242,8 @@ func parseSGRMouseMsg(s string) (tea.Msg, bool) {
 }
 
 func canScrollMouse(tm tea.Model, msg tea.MouseMsg) bool {
-	if msg.Button != tea.MouseButtonWheelUp && msg.Button != tea.MouseButtonWheelDown {
+	mouse := msg.Mouse()
+	if mouse.Button != tea.MouseWheelUp && mouse.Button != tea.MouseWheelDown {
 		return true
 	}
 
@@ -243,7 +254,7 @@ func canScrollMouse(tm tea.Model, msg tea.MouseMsg) bool {
 
 	switch main.ActiveOverlay {
 	case overlayNone:
-		if msg.Button == tea.MouseButtonWheelUp {
+		if mouse.Button == tea.MouseWheelUp {
 			return main.Chat.Viewport.YOffset > 0
 		}
 		return main.Chat.ViewportDirty || !main.Chat.Viewport.AtBottom()
@@ -255,14 +266,14 @@ func canScrollMouse(tm tea.Model, msg tea.MouseMsg) bool {
 		if main.QuickView.needsRender {
 			return true
 		}
-		if msg.Button == tea.MouseButtonWheelUp {
-			return main.QuickView.Viewport.YOffset > 0
+		if mouse.Button == tea.MouseWheelUp {
+			return main.QuickView.Viewport.YOffset() > 0
 		}
 		return !main.QuickView.Viewport.AtBottom()
 
 	case overlayBtw:
-		if msg.Button == tea.MouseButtonWheelUp {
-			return main.Btw.Viewport.YOffset > 0
+		if mouse.Button == tea.MouseWheelUp {
+			return main.Btw.Viewport.YOffset() > 0
 		}
 		return !main.Btw.Viewport.AtBottom()
 

@@ -3,7 +3,7 @@ package ui
 import (
 	"fmt"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/pkg/pti"
 )
@@ -27,8 +27,6 @@ func Start(sess engine.EngineSession, prompt string) error {
 	filter := newSGRSequenceFilter()
 	p := tea.NewProgram(
 		manager,
-		tea.WithAltScreen(),
-		tea.WithMouseCellMotion(),
 		tea.WithFilter(filter.Filter),
 	)
 	filter.SetSender(p.Send)

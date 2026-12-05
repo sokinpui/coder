@@ -1,6 +1,32 @@
 package ui
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"sync/atomic"
+
+	"charm.land/lipgloss/v2"
+)
+
+var darkTheme atomic.Bool
+
+func init() {
+	darkTheme.Store(true)
+}
+
+func setDarkTheme(isDark bool) {
+	darkTheme.Store(isDark)
+	if isDark {
+		ToolCallArgStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("15"))
+		return
+	}
+	ToolCallArgStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("234"))
+}
+
+func toolCallArgStyle() lipgloss.Style {
+	if darkTheme.Load() {
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("15"))
+	}
+	return lipgloss.NewStyle().Foreground(lipgloss.Color("234"))
+}
 
 var (
 	// Message Styles
@@ -52,7 +78,7 @@ var (
 			Bold(true)
 
 	ToolCallArgStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.AdaptiveColor{Light: "234", Dark: "15"})
+				Foreground(lipgloss.Color("15"))
 
 	ToolSuccessStyle = lipgloss.NewStyle().
 				Foreground(lipgloss.Color("78"))

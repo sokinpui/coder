@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textarea"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/types"
 )
 
@@ -18,7 +18,7 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.syncViewport(0)
 			m.Chat.Viewport.GotoBottom()
 			m.Chat.EditingMessageIndex = -1
-			return m, tea.EnableMouseCellMotion, true
+			return m, nil, true
 		}
 
 		if m.Chat.EditingMessageIndex != -1 {
@@ -47,7 +47,7 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.Chat.Viewport.GotoBottom()
 
 			m.Chat.EditingMessageIndex = -1
-			return m, tea.Batch(cmd, tea.EnableMouseCellMotion, m.updateTokenCountCmd(), m.renderUncachedCmd()), true
+			return m, tea.Batch(cmd, m.updateTokenCountCmd(), m.renderUncachedCmd()), true
 		}
 
 		if msg.content != msg.originalContent {
@@ -58,19 +58,19 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 					m = m.updateLayout()
 				}
 				m.Chat.TextArea.Focus()
-				return m, tea.Batch(textarea.Blink, tea.EnableMouseCellMotion), true
+				return m, textarea.Blink, true
 			}
 			m.Chat.TextArea.SetValue(msg.content)
 			m.Chat.TextArea.CursorEnd()
 			model, cmd := m.handleSubmit()
-			return model, tea.Batch(cmd, tea.EnableMouseCellMotion), true
+			return model, cmd, true
 		}
 
 		m.Chat.TextArea.SetValue(msg.originalContent)
 		if m.shouldFocusTextArea() {
 			m.Chat.TextArea.Focus()
 		}
-		return m, tea.Batch(textarea.Blink, tea.EnableMouseCellMotion), true
+		return m, textarea.Blink, true
 
 	case fileEditorFinishedMsg:
 		if msg.err != nil {
@@ -78,11 +78,11 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.Session.AddMessages(types.Message{Type: types.CommandErrorResultMessage, Content: errorContent})
 			m.syncViewport(0)
 			m.Chat.Viewport.GotoBottom()
-			return m, tea.EnableMouseCellMotion, true
+			return m, nil, true
 		}
 		if m.State == stateIdle {
 			m.Chat.TextArea.Focus()
-			return m, tea.Batch(textarea.Blink, tea.EnableMouseCellMotion), true
+			return m, textarea.Blink, true
 		}
 		return m, nil, true
 
@@ -111,7 +111,7 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.Chat.TextArea.Focus()
 		m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-2))
 		m.Chat.Viewport.GotoBottom()
-		return m, tea.Batch(textarea.Blink, tea.EnableMouseCellMotion, m.updateTokenCountCmd()), true
+		return m, tea.Batch(textarea.Blink, m.updateTokenCountCmd()), true
 	}
 
 	return m, nil, false

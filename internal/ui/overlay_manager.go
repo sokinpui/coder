@@ -1,7 +1,7 @@
 package ui
 
 import (
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 type Overlay interface {
@@ -32,11 +32,19 @@ func (m *Manager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m *Manager) View() string {
+func (m *Manager) View() tea.View {
+	var content string
 	for _, o := range m.Overlays {
 		if o.IsVisible(m.Main) {
-			return o.View(m.Main)
+			content = o.View(m.Main)
+			break
 		}
 	}
-	return m.Main.View()
+	if content == "" {
+		content = m.Main.renderView()
+	}
+	v := tea.NewView(content)
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
+	return v
 }

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/textarea"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/clipboard"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/engine/commands"
@@ -157,7 +157,7 @@ func (m Model) openAtomicMsgModeWithAction(action atomicMsgAction) (Model, tea.C
 			}
 			return mod, mod.renderUncachedVisibleCmd()
 		},
-		KeyHandler: func(mod Model, keyMsg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+		KeyHandler: func(mod Model, keyMsg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return mod.handleAtomicMsgKey(keyMsg)
 		},
 	})
@@ -190,7 +190,7 @@ func buildAtomicModeTitle(action atomicMsgAction, caps engine.Capability) string
 	}
 }
 
-func (m Model) handleAtomicMsgKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+func (m Model) handleAtomicMsgKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	primary := m.Selector.GetPrimaryItem()
 	if primary == nil {
 		return m, nil, false

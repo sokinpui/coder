@@ -3,7 +3,7 @@ package ui
 import (
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 type ChatViewport struct {
@@ -84,39 +84,28 @@ func (v *ChatViewport) PageDown() []string {
 }
 
 func (v ChatViewport) Update(msg tea.Msg) (ChatViewport, tea.Cmd) {
-	keyMsg, ok := msg.(tea.KeyMsg)
+	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return v, nil
 	}
 
-	switch keyMsg.Type {
-	case tea.KeyPgDown:
+	switch keyMsg.String() {
+	case "pgdown", "f", "space":
 		v.PageDown()
-	case tea.KeyPgUp:
+	case "pgup", "b":
 		v.PageUp()
-	case tea.KeyDown:
+	case "down", "j":
 		v.LineDown(1)
-	case tea.KeyUp:
+	case "up", "k":
 		v.LineUp(1)
-	case tea.KeyHome:
+	case "home":
 		v.GotoTop()
-	case tea.KeyEnd:
+	case "end":
 		v.GotoBottom()
-	case tea.KeyRunes:
-		switch string(keyMsg.Runes) {
-		case "j":
-			v.LineDown(1)
-		case "k":
-			v.LineUp(1)
-		case "d":
-			v.HalfPageDown()
-		case "u":
-			v.HalfPageUp()
-		case "f", " ":
-			v.PageDown()
-		case "b":
-			v.PageUp()
-		}
+	case "d":
+		v.HalfPageDown()
+	case "u":
+		v.HalfPageUp()
 	}
 
 	return v, nil
@@ -144,15 +133,10 @@ func (v ChatViewport) View() string {
 	return b.String()
 }
 
-func isViewportScrollDownKey(msg tea.KeyMsg) bool {
-	switch msg.Type {
-	case tea.KeyPgDown, tea.KeyDown, tea.KeyEnd:
+func isViewportScrollDownKey(msg tea.KeyPressMsg) bool {
+	switch msg.String() {
+	case "pgdown", "down", "end", "j", "d", "f", "space":
 		return true
-	case tea.KeyRunes:
-		switch string(msg.Runes) {
-		case "j", "d", "f", " ":
-			return true
-		}
 	}
 	return false
 }

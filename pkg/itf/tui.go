@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 )
 
 var (
@@ -45,7 +45,7 @@ func (t *TUI) Run() error {
 	if t.noAnimation {
 		summary, err := t.app.Execute()
 		if err == nil {
-			fmt.Print(FormatSummary(summary))
+			lipgloss.Print(FormatSummary(summary))
 		}
 		return err
 	}
@@ -74,7 +74,7 @@ func (t *TUI) Run() error {
 	fmt.Print("\r\x1b[K")
 
 	if err == nil {
-		fmt.Print(FormatSummary(summary))
+		lipgloss.Print(FormatSummary(summary))
 	}
 	return err
 }

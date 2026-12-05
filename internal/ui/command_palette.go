@@ -2,13 +2,14 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sahilm/fuzzy"
 	"github.com/sokinpui/coder/internal/clipboard"
@@ -37,7 +38,10 @@ func NewCommandPalette() CommandPaletteModel {
 	ti.Placeholder = "Type a command (e.g. /model, /btw ..., @file, !cmd)..."
 	ti.Prompt = "> "
 	ti.CharLimit = 0
-	ti.PlaceholderStyle = SearchPlaceholderStyle
+	styles := ti.Styles()
+	styles.Focused.Placeholder = SearchPlaceholderStyle
+	styles.Blurred.Placeholder = SearchPlaceholderStyle
+	ti.SetStyles(styles)
 
 	return CommandPaletteModel{
 		Input: ti,
@@ -292,12 +296,7 @@ func normalizePaletteCommandLine(raw string) string {
 }
 
 func isExactCommandName(available []string, name string) bool {
-	for _, cmd := range available {
-		if cmd == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(available, name)
 }
 
 type CommandPaletteOverlay struct{}
@@ -315,7 +314,7 @@ func (o *CommandPaletteOverlay) View(main *Model) string {
 	innerWidth := max(20, modalWidth-PaletteContainerStyle.GetHorizontalFrameSize())
 	main.CommandPalette.Width = modalWidth
 	main.CommandPalette.Height = modalHeight
-	main.CommandPalette.Input.Width = max(10, innerWidth-lipgloss.Width(main.CommandPalette.Input.Prompt)-1)
+	main.CommandPalette.Input.SetWidth(max(10, innerWidth-lipgloss.Width(main.CommandPalette.Input.Prompt)-1))
 
 	header := PaletteHeaderStyle.Render("Command Palette [Esc: close | C-j/C-k: move | Tab: complete | Enter: run]")
 	inputLine := main.CommandPalette.Input.View()
@@ -395,7 +394,7 @@ func (o *CommandPaletteOverlay) View(main *Model) string {
 	)
 
 	content := PaletteContainerStyle.Width(modalWidth).Render(body)
-	return OverlayCenter(content, main.View())
+	return OverlayCenter(content, main.renderView())
 }
 
 func (m Model) openCommandPalette() (Model, tea.Cmd) {
@@ -418,7 +417,7 @@ func (m Model) closeCommandPalette() (Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) handleKeyPressCommandPalette(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+func (m Model) handleKeyPressCommandPalette(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	km := m.Keymap()
 	keyStr := msg.String()
 
@@ -427,34 +426,31 @@ func (m Model) handleKeyPressCommandPalette(msg tea.KeyMsg) (tea.Model, tea.Cmd,
 		return newModel, cmd, true
 	}
 
-	switch msg.Type {
-	case tea.KeyEsc, tea.KeyCtrlC:
+	switch keyStr {
+	case "esc", "ctrl+c":
 		newModel, cmd := m.closeCommandPalette()
 		return newModel, cmd, true
 
-	case tea.KeyUp, tea.KeyCtrlK:
+	case "up", "ctrl+k":
 		m.CommandPalette.moveCursor(-1)
 		m.CommandPalette.applyArgCompletion()
 		return m, nil, true
 
-	case tea.KeyDown, tea.KeyCtrlJ, tea.KeyCtrlN:
+	case "down", "ctrl+j", "ctrl+n":
 		m.CommandPalette.moveCursor(1)
 		m.CommandPalette.applyArgCompletion()
 		return m, nil, true
 
-	case tea.KeyTab:
+	case "tab":
 		m.CommandPalette.cycleTabCompletion(m, 1)
 		return m, nil, true
 
-	case tea.KeyShiftTab:
+	case "shift+tab":
 		m.CommandPalette.cycleTabCompletion(m, -1)
 		return m, nil, true
 
-	case tea.KeyEnter:
+	case "enter":
 		return m.executeCommandPaletteSelection()
-	}
-
-	switch keyStr {
 	case km.Paste:
 		return m, commandPalettePasteCmd(), true
 	}

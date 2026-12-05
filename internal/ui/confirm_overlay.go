@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 )
 
 type ConfirmOverlay struct{}
@@ -12,7 +12,7 @@ func (c *ConfirmOverlay) IsVisible(main *Model) bool {
 
 func (c *ConfirmOverlay) View(main *Model) string {
 	if main.ConfirmRequest == nil {
-		return main.View()
+		return main.renderView()
 	}
 
 	req := main.ConfirmRequest
@@ -45,5 +45,5 @@ func (c *ConfirmOverlay) View(main *Model) string {
 	)
 
 	content := PaletteContainerStyle.Width(modalWidth).Render(body)
-	return OverlayCenter(content, main.View())
+	return OverlayCenter(content, main.renderView())
 }
