@@ -30,6 +30,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleWheelScroll(wheelMsg.Lines)
 	}
 
+	if scrollMsg, ok := msg.(KeyScrollMsg); ok {
+		m.Chat.CtrlCPressed = false
+		m.Chat.IsCyclingCompletions = false
+		return m.handleWheelScroll(scrollMsg.Lines)
+	}
+
 	if mouseMsg, ok := msg.(tea.MouseMsg); ok {
 		return m.handleMouseMsg(mouseMsg)
 	}

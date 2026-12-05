@@ -304,7 +304,7 @@ func (m Model) handleKeyPressBtw(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool)
 		if keyStr == "pgup" {
 			m.Btw.Viewport.PageUp()
 		} else {
-			m.Btw.Viewport.HalfPageUp()
+			m.Btw.Viewport.ScrollUp(max(1, m.Btw.Viewport.Height()/3))
 		}
 		return m, nil, true
 

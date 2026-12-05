@@ -51,7 +51,7 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return m, tea.Suspend, true
 	case km.ScrollUp:
 		m.Chat.AutoScroll = false
-		m.Chat.Viewport.HalfPageUp()
+		m.Chat.Viewport.LineUp(max(1, m.Chat.Viewport.Height/3))
 		if m.Chat.Selection.Active {
 			(&m).ensureVisibleSelectionMetas()
 		}

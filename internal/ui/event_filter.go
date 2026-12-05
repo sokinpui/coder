@@ -25,13 +25,21 @@ func CleanSGRLeakedText(s string) string {
 
 const wheelThrottleInterval = 42 * time.Millisecond
 
+type scrollCoalescer struct {
+	mu         sync.Mutex
+	accumDelta int
+	lastX      int
+	lastY      int
+	lastFlush  time.Time
+	flushTimer *time.Timer
+}
+
 type sgrSequenceFilter struct {
 	mu            sync.Mutex
 	pending       string
 	sender        func(tea.Msg)
-	accumDelta    int
-	lastFlush     time.Time
-	flushTimer    *time.Timer
+	wheel         scrollCoalescer
+	keyScroll     scrollCoalescer
 	hasLastMotion bool
 	lastMotionX   int
 	lastMotionY   int
@@ -47,9 +55,19 @@ func (filter *sgrSequenceFilter) SetSender(sender func(tea.Msg)) {
 	filter.sender = sender
 }
 
+func (filter *sgrSequenceFilter) getSender() func(tea.Msg) {
+	filter.mu.Lock()
+	defer filter.mu.Unlock()
+	return filter.sender
+}
+
 func (filter *sgrSequenceFilter) Filter(tm tea.Model, msg tea.Msg) tea.Msg {
 	if wheelMsg, ok := msg.(MouseWheelScrollMsg); ok {
 		return wheelMsg
+	}
+
+	if keyScrollMsg, ok := msg.(KeyScrollMsg); ok {
+		return keyScrollMsg
 	}
 
 	if mouseMsg, ok := msg.(tea.MouseMsg); ok {
@@ -71,7 +89,7 @@ func (filter *sgrSequenceFilter) Filter(tm tea.Model, msg tea.Msg) tea.Msg {
 
 	if len(keyMsg.Text) == 0 {
 		filter.pending = ""
-		return keyMsg
+		return filter.handleKeyScroll(tm, keyMsg)
 	}
 
 	raw := keyMsg.Text
@@ -113,15 +131,15 @@ func (filter *sgrSequenceFilter) Filter(tm tea.Model, msg tea.Msg) tea.Msg {
 		return nil
 	}
 
-	if cleaned == raw && !keyMsg.Mod.Contains(tea.ModAlt) {
-		return keyMsg
+	finalKey := keyMsg
+	if cleaned != raw || keyMsg.Mod.Contains(tea.ModAlt) {
+		firstRune, _ := utf8.DecodeRuneInString(cleaned)
+		finalKey = tea.KeyPressMsg{
+			Code: firstRune,
+			Text: cleaned,
+		}
 	}
-
-	firstRune, _ := utf8.DecodeRuneInString(cleaned)
-	return tea.KeyPressMsg{
-		Code: firstRune,
-		Text: cleaned,
-	}
+	return filter.handleKeyScroll(tm, finalKey)
 }
 
 func (filter *sgrSequenceFilter) handleMouse(tm tea.Model, mouseMsg tea.MouseMsg) tea.Msg {
@@ -151,7 +169,7 @@ func (filter *sgrSequenceFilter) handleMouse(tm tea.Model, mouseMsg tea.MouseMsg
 	}
 
 	if !canScrollMouse(tm, mouseMsg) {
-		filter.flushPending()
+		filter.wheel.reset()
 		return nil
 	}
 
@@ -160,47 +178,82 @@ func (filter *sgrSequenceFilter) handleMouse(tm tea.Model, mouseMsg tea.MouseMsg
 		step = -2
 	}
 
-	return filter.coalesceWheel(step, wheelMsg.X, wheelMsg.Y)
+	return filter.wheel.coalesce(step, wheelMsg.X, wheelMsg.Y, filter.getSender(), func(lines, x, y int) tea.Msg {
+		return MouseWheelScrollMsg{Lines: lines, X: x, Y: y}
+	})
 }
 
-func (filter *sgrSequenceFilter) coalesceWheel(step, x, y int) tea.Msg {
-	filter.mu.Lock()
-	defer filter.mu.Unlock()
+func (filter *sgrSequenceFilter) handleKeyScroll(tm tea.Model, keyMsg tea.KeyPressMsg) tea.Msg {
+	main := extractMainModel(tm)
+	if main == nil || main.ActiveOverlay != overlayNone {
+		filter.keyScroll.reset()
+		return keyMsg
+	}
+
+	km := main.Keymap()
+	keyStr := keyMsg.String()
+	if keyStr == "" || keyStr == km.Palette || (keyStr != km.ScrollUp && keyStr != km.ScrollDown) {
+		filter.keyScroll.reset()
+		return keyMsg
+	}
+
+	down := keyStr == km.ScrollDown
+	if !canScrollMainDirection(main, down) {
+		filter.keyScroll.reset()
+		return nil
+	}
+
+	step := max(1, main.Chat.Viewport.Height/3)
+	if !down {
+		step = -step
+	} else {
+		step = max(1, main.Chat.Viewport.Height/2)
+	}
+
+	return filter.keyScroll.coalesce(step, 0, 0, filter.getSender(), func(lines, _, _ int) tea.Msg {
+		return KeyScrollMsg{Lines: lines}
+	})
+}
+
+func (c *scrollCoalescer) coalesce(step, x, y int, sender func(tea.Msg), buildMsg func(lines, x, y int) tea.Msg) tea.Msg {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
 	now := time.Now()
-	if filter.accumDelta != 0 && (filter.accumDelta > 0) != (step > 0) {
-		filter.clearTimerLocked()
-		filter.accumDelta = 0
+	if c.accumDelta != 0 && (c.accumDelta > 0) != (step > 0) {
+		c.clearTimerLocked()
+		c.accumDelta = 0
 	}
 
-	if now.Sub(filter.lastFlush) >= wheelThrottleInterval {
-		filter.clearTimerLocked()
-		total := filter.accumDelta + step
-		filter.accumDelta = 0
-		filter.lastFlush = now
-		return MouseWheelScrollMsg{Lines: total, X: x, Y: y}
+	c.lastX = x
+	c.lastY = y
+
+	if now.Sub(c.lastFlush) >= wheelThrottleInterval {
+		c.clearTimerLocked()
+		total := c.accumDelta + step
+		c.accumDelta = 0
+		c.lastFlush = now
+		return buildMsg(total, x, y)
 	}
 
-	filter.accumDelta += step
-	if filter.flushTimer == nil && filter.sender != nil {
-		remaining := max(time.Millisecond, wheelThrottleInterval-now.Sub(filter.lastFlush))
-		filter.flushTimer = time.AfterFunc(remaining, func() {
-			filter.mu.Lock()
-			if filter.accumDelta == 0 {
-				filter.flushTimer = nil
-				filter.mu.Unlock()
+	c.accumDelta += step
+	if c.flushTimer == nil && sender != nil {
+		remaining := max(time.Millisecond, wheelThrottleInterval-now.Sub(c.lastFlush))
+		c.flushTimer = time.AfterFunc(remaining, func() {
+			c.mu.Lock()
+			if c.accumDelta == 0 {
+				c.flushTimer = nil
+				c.mu.Unlock()
 				return
 			}
-			lines := filter.accumDelta
-			filter.accumDelta = 0
-			filter.lastFlush = time.Now()
-			filter.flushTimer = nil
-			send := filter.sender
-			filter.mu.Unlock()
+			lines := c.accumDelta
+			lx, ly := c.lastX, c.lastY
+			c.accumDelta = 0
+			c.lastFlush = time.Now()
+			c.flushTimer = nil
+			c.mu.Unlock()
 
-			if send != nil {
-				send(MouseWheelScrollMsg{Lines: lines, X: x, Y: y})
-			}
+			sender(buildMsg(lines, lx, ly))
 		})
 	}
 	return nil
@@ -254,10 +307,7 @@ func canScrollMouse(tm tea.Model, msg tea.MouseMsg) bool {
 
 	switch main.ActiveOverlay {
 	case overlayNone:
-		if mouse.Button == tea.MouseWheelUp {
-			return main.Chat.Viewport.YOffset > 0
-		}
-		return main.Chat.ViewportDirty || !main.Chat.Viewport.AtBottom()
+		return canScrollMainDirection(main, mouse.Button == tea.MouseWheelDown)
 
 	case overlayQuickView:
 		if main.QuickView == nil {
@@ -282,17 +332,32 @@ func canScrollMouse(tm tea.Model, msg tea.MouseMsg) bool {
 	}
 }
 
-func (filter *sgrSequenceFilter) flushPending() {
-	filter.mu.Lock()
-	defer filter.mu.Unlock()
-	filter.clearTimerLocked()
-	filter.accumDelta = 0
+func canScrollMainDirection(main *Model, down bool) bool {
+	if main == nil || main.ActiveOverlay != overlayNone {
+		return false
+	}
+	if !down {
+		return main.Chat.Viewport.YOffset > 0
+	}
+	return main.Chat.ViewportDirty || !main.Chat.Viewport.AtBottom()
 }
 
-func (filter *sgrSequenceFilter) clearTimerLocked() {
-	if filter.flushTimer != nil {
-		filter.flushTimer.Stop()
-		filter.flushTimer = nil
+func (filter *sgrSequenceFilter) flushPending() {
+	filter.wheel.reset()
+	filter.keyScroll.reset()
+}
+
+func (c *scrollCoalescer) reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.clearTimerLocked()
+	c.accumDelta = 0
+}
+
+func (c *scrollCoalescer) clearTimerLocked() {
+	if c.flushTimer != nil {
+		c.flushTimer.Stop()
+		c.flushTimer = nil
 	}
 }
 

@@ -225,7 +225,7 @@ func (m Model) handleAtomicMsgKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool
 
 	case "ctrl+u":
 		m.Chat.AutoScroll = false
-		m.Chat.Viewport.HalfPageUp()
+		m.Chat.Viewport.LineUp(max(1, m.Chat.Viewport.Height/3))
 		return m, m.renderUncachedVisibleCmd(), true
 
 	case "a":

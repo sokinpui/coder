@@ -125,6 +125,9 @@ type (
 		X     int
 		Y     int
 	}
+	KeyScrollMsg struct {
+		Lines int
+	}
 	btwStreamChunkMsg struct {
 		sub   <-chan types.StreamChunk
 		chunk types.StreamChunk
