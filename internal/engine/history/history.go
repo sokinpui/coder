@@ -32,6 +32,7 @@ type Metadata struct {
 	HasAppliedChanges bool
 	LastModifiedFiles []string
 	QueuedPrompts     []string
+	DraftInput        string
 }
 
 type ConversationInfo struct {
@@ -59,6 +60,7 @@ type ConversationData struct {
 	HasAppliedChanges bool
 	LastModifiedFiles []string
 	QueuedPrompts     []string
+	DraftInput        string
 }
 
 type Manager struct {
@@ -130,7 +132,8 @@ func initSchema(db *sql.DB) error {
 		reasoning_effort TEXT NOT NULL DEFAULT '',
 		has_applied_changes INTEGER NOT NULL DEFAULT 0,
 		last_modified_files TEXT NOT NULL DEFAULT '[]',
-		queued_prompts TEXT NOT NULL DEFAULT '[]'
+		queued_prompts TEXT NOT NULL DEFAULT '[]',
+		draft_input TEXT NOT NULL DEFAULT ''
 	);
 
 	CREATE TABLE IF NOT EXISTS messages (
@@ -159,6 +162,7 @@ func initSchema(db *sql.DB) error {
 			"ALTER TABLE sessions ADD COLUMN has_applied_changes INTEGER NOT NULL DEFAULT 0",
 			"ALTER TABLE sessions ADD COLUMN last_modified_files TEXT NOT NULL DEFAULT '[]'",
 			"ALTER TABLE sessions ADD COLUMN queued_prompts TEXT NOT NULL DEFAULT '[]'",
+			"ALTER TABLE sessions ADD COLUMN draft_input TEXT NOT NULL DEFAULT ''",
 		}
 		for _, stmt := range migrations {
 			_, _ = db.Exec(stmt)
@@ -229,8 +233,8 @@ func (m *Manager) SaveConversation(data *ConversationData) error {
 	defer tx.Rollback()
 
 	upsertSession := `
-	INSERT INTO sessions (id, title, mode, created_at, modified_at, working_dir, context_files, context_documents, exclusions, instruction, model_code, reasoning_effort, has_applied_changes, last_modified_files, queued_prompts)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	INSERT INTO sessions (id, title, mode, created_at, modified_at, working_dir, context_files, context_documents, exclusions, instruction, model_code, reasoning_effort, has_applied_changes, last_modified_files, queued_prompts, draft_input)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET
 		title = excluded.title,
 		mode = excluded.mode,
@@ -244,7 +248,8 @@ func (m *Manager) SaveConversation(data *ConversationData) error {
 		reasoning_effort = excluded.reasoning_effort,
 		has_applied_changes = excluded.has_applied_changes,
 		last_modified_files = excluded.last_modified_files,
-		queued_prompts = excluded.queued_prompts;
+		queued_prompts = excluded.queued_prompts,
+		draft_input = excluded.draft_input;
 	`
 	hasApplied := 0
 	if data.HasAppliedChanges {
@@ -267,6 +272,7 @@ func (m *Manager) SaveConversation(data *ConversationData) error {
 		hasApplied,
 		string(lastModifiedJSON),
 		string(queuedPromptsJSON),
+		data.DraftInput,
 	)
 	if err != nil {
 		return err
@@ -335,7 +341,7 @@ func (m *Manager) LoadConversation(id string) (*Metadata, []types.Message, error
 
 	row := m.db.QueryRow(`
 	SELECT id, title, mode, created_at, modified_at, working_dir, context_files, context_documents, exclusions,
-		instruction, model_code, reasoning_effort, has_applied_changes, last_modified_files, queued_prompts
+		instruction, model_code, reasoning_effort, has_applied_changes, last_modified_files, queued_prompts, draft_input
 	FROM sessions
 	WHERE id = ? OR id = ? OR id = ?
 	LIMIT 1
@@ -344,13 +350,14 @@ func (m *Manager) LoadConversation(id string) (*Metadata, []types.Message, error
 	var (
 		sessID, title, mode, workingDir, ctxFilesStr, ctxDocsStr, exclusionsStr string
 		instruction, modelCode, reasoningEffort, lastModifiedStr, queuedStr     string
+		draftInput                                                              string
 		hasAppliedChangesInt                                                    int
 		createdAt, modifiedAt                                                   time.Time
 	)
 
 	err := row.Scan(
 		&sessID, &title, &mode, &createdAt, &modifiedAt, &workingDir, &ctxFilesStr, &ctxDocsStr, &exclusionsStr,
-		&instruction, &modelCode, &reasoningEffort, &hasAppliedChangesInt, &lastModifiedStr, &queuedStr,
+		&instruction, &modelCode, &reasoningEffort, &hasAppliedChangesInt, &lastModifiedStr, &queuedStr, &draftInput,
 	)
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not find session %s: %w", id, err)
@@ -378,6 +385,7 @@ func (m *Manager) LoadConversation(id string) (*Metadata, []types.Message, error
 		HasAppliedChanges: hasAppliedChangesInt != 0,
 		LastModifiedFiles: lastModified,
 		QueuedPrompts:     queuedPrompts,
+		DraftInput:        draftInput,
 	}
 
 	rows, err := m.db.Query(`

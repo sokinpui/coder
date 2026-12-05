@@ -16,7 +16,7 @@ func (s *Session) SaveConversation() error {
 		s.mu.Unlock()
 		return nil
 	}
-	if len(s.messages) == 0 && s.historyFilename != "" && len(s.queuedPrompts) == 0 {
+	if len(s.messages) == 0 && s.historyFilename != "" && len(s.queuedPrompts) == 0 && s.draftInput == "" {
 		s.mu.Unlock()
 		return nil
 	}
@@ -45,6 +45,7 @@ func (s *Session) SaveConversation() error {
 		HasAppliedChanges: s.hasAppliedChanges,
 		LastModifiedFiles: lastModifiedCopy,
 		QueuedPrompts:     queuedCopy,
+		DraftInput:        s.draftInput,
 	}
 	s.mu.Unlock()
 
@@ -88,6 +89,7 @@ func (s *Session) LoadConversation(filename string) error {
 	s.hasAppliedChanges = metadata.HasAppliedChanges
 	s.lastModifiedFiles = metadata.LastModifiedFiles
 	s.queuedPrompts = append([]string(nil), metadata.QueuedPrompts...)
+	s.draftInput = metadata.DraftInput
 	s.projectSourceFiles = nil
 	s.contextLoadedAt = time.Time{}
 	s.mu.Unlock()

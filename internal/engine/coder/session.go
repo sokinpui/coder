@@ -40,6 +40,7 @@ type Session struct {
 	contextLoadedAt    time.Time
 	isStreaming        bool
 	queuedPrompts      []string
+	draftInput         string
 }
 
 func New(cfg *config.Config, mode string, instruction string, contextFiles []string) (*Session, error) {
@@ -323,6 +324,18 @@ func (s *Session) SetQueuedPrompts(prompts []string) {
 		return
 	}
 	s.queuedPrompts = append([]string(nil), prompts...)
+}
+
+func (s *Session) GetDraftInput() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.draftInput
+}
+
+func (s *Session) SetDraftInput(draft string) {
+	s.mu.Lock()
+	s.draftInput = draft
+	s.mu.Unlock()
 }
 
 func (s *Session) ReleaseMemory() {

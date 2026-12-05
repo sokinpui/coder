@@ -122,6 +122,8 @@ type EngineSession interface {
 	SetModel(model string)
 	GetQueuedPrompts() []string
 	SetQueuedPrompts(prompts []string)
+	GetDraftInput() string
+	SetDraftInput(draft string)
 	ReleaseMemory()
 
 	Submit(ctx context.Context, input string) (<-chan types.SessionEvent, error)

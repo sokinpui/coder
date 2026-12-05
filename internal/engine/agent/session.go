@@ -39,6 +39,7 @@ type Session struct {
 	isStreaming     bool
 	cancelFunc      context.CancelFunc
 	queuedPrompts   []string
+	draftInput      string
 }
 
 var _ commands.SessionController = (*Session)(nil)
@@ -155,6 +156,18 @@ func (s *Session) SetQueuedPrompts(prompts []string) {
 		return
 	}
 	s.queuedPrompts = append([]string(nil), prompts...)
+}
+
+func (s *Session) GetDraftInput() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.draftInput
+}
+
+func (s *Session) SetDraftInput(draft string) {
+	s.mu.Lock()
+	s.draftInput = draft
+	s.mu.Unlock()
 }
 
 func (s *Session) ReleaseMemory() {
@@ -350,7 +363,7 @@ func (s *Session) SaveConversation() error {
 		return nil
 	}
 
-	if len(s.Messages) == 0 && len(s.queuedPrompts) == 0 {
+	if len(s.Messages) == 0 && len(s.queuedPrompts) == 0 && s.draftInput == "" {
 		s.mu.Unlock()
 		return nil
 	}
@@ -375,6 +388,7 @@ func (s *Session) SaveConversation() error {
 		ModelCode:       s.Config.Agent.ModelCode,
 		ReasoningEffort: s.Config.Agent.ReasoningEffort,
 		QueuedPrompts:   queuedCopy,
+		DraftInput:      s.draftInput,
 	}
 	return s.HistoryManager.SaveConversation(data)
 }
@@ -409,6 +423,7 @@ func (s *Session) LoadConversation(filename string) error {
 	s.HistoryFilename = filename
 	s.Instruction = metadata.Instruction
 	s.queuedPrompts = append([]string(nil), metadata.QueuedPrompts...)
+	s.draftInput = metadata.DraftInput
 	s.mu.Unlock()
 
 	if metadata.ModelCode != "" {
