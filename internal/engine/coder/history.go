@@ -12,10 +12,6 @@ import (
 
 func (s *Session) SaveConversation() error {
 	s.mu.Lock()
-	if s.hibernated {
-		s.mu.Unlock()
-		return nil
-	}
 	if !s.hasChatHistoryLocked() && s.historyFilename == "" && len(s.queuedPrompts) == 0 {
 		s.mu.Unlock()
 		return nil
@@ -69,7 +65,7 @@ func (s *Session) GetHistoryFilename() string {
 
 func (s *Session) LoadConversation(filename string) error {
 	s.mu.RLock()
-	shouldSave := !s.hibernated && s.hasChatHistoryLocked()
+	shouldSave := s.hasChatHistoryLocked()
 	s.mu.RUnlock()
 	if shouldSave {
 		_ = s.SaveConversation()
@@ -94,7 +90,6 @@ func (s *Session) LoadConversation(filename string) error {
 	s.queuedPrompts = append([]string(nil), metadata.QueuedPrompts...)
 	s.projectSourceFiles = nil
 	s.contextLoadedAt = time.Time{}
-	s.hibernated = false
 	s.mu.Unlock()
 
 	if metadata.ModelCode != "" {
@@ -151,7 +146,6 @@ func (s *Session) RegenerateFrom(messageIndex int) types.Event {
 	}
 
 	s.messages = s.messages[:messageIndex+1]
-	s.hibernated = false
 	s.mu.Unlock()
 	return s.StartGeneration()
 }

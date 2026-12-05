@@ -126,7 +126,6 @@ type EngineSession interface {
 	GetQueuedPrompts() []string
 	SetQueuedPrompts(prompts []string)
 	ReleaseMemory()
-	Hibernate()
 
 	Submit(ctx context.Context, input string) (<-chan types.SessionEvent, error)
 	Cancel()

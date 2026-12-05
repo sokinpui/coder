@@ -465,7 +465,6 @@ func (m Model) branchFromMessage(currIdx int) (tea.Model, tea.Cmd) {
 
 	m.ActiveOverlay = overlayNone
 	m.Session = newSess
-	m.IsHibernated = false
 	m.Chat.EventSub = nil
 	m.ClearCache()
 	m.syncActiveQueue()

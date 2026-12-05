@@ -39,7 +39,6 @@ type Session struct {
 	isStreaming     bool
 	cancelFunc      context.CancelFunc
 	queuedPrompts   []string
-	hibernated      bool
 }
 
 var _ commands.SessionController = (*Session)(nil)
@@ -124,7 +123,6 @@ func (s *Session) AddMessages(msg ...types.Message) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Messages = append(s.Messages, msg...)
-	s.hibernated = false
 }
 
 func (s *Session) PrependMessages(msg ...types.Message) {
@@ -166,16 +164,6 @@ func (s *Session) ReleaseMemory() {
 		return
 	}
 	types.StripTransientMediaData(s.Messages)
-}
-
-func (s *Session) Hibernate() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.isStreaming || s.HistoryFilename == "" {
-		return
-	}
-	s.Messages = nil
-	s.hibernated = true
 }
 
 func (s *Session) ReadAgentFiles(input string, rawPaths []string) (commands.CommandOutput, bool) {
@@ -357,10 +345,6 @@ func (s *Session) PrepareMessages() []types.Message {
 
 func (s *Session) SaveConversation() error {
 	s.mu.Lock()
-	if s.hibernated {
-		s.mu.Unlock()
-		return nil
-	}
 	if !s.hasChatHistoryLocked() && s.HistoryFilename == "" && len(s.queuedPrompts) == 0 {
 		s.mu.Unlock()
 		return nil
@@ -425,7 +409,6 @@ func (s *Session) LoadConversation(filename string) error {
 	s.HistoryFilename = filename
 	s.Instruction = metadata.Instruction
 	s.queuedPrompts = append([]string(nil), metadata.QueuedPrompts...)
-	s.hibernated = false
 	s.mu.Unlock()
 
 	if metadata.ModelCode != "" {

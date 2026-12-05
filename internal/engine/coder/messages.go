@@ -21,7 +21,6 @@ func (s *Session) GetMessages() []types.Message {
 func (s *Session) AddMessages(msg ...types.Message) {
 	s.mu.Lock()
 	s.messages = append(s.messages, msg...)
-	s.hibernated = false
 	s.mu.Unlock()
 }
 

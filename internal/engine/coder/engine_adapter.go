@@ -127,7 +127,6 @@ func (s *Session) CreateNew(mode string) (engine.EngineSession, error) {
 func (s *Session) Submit(ctx context.Context, input string) (<-chan types.SessionEvent, error) {
 	s.mu.Lock()
 	s.messages = append(s.messages, types.Message{Type: types.UserMessage, Content: input})
-	s.hibernated = false
 	s.mu.Unlock()
 	ev := s.StartGeneration()
 	return s.bridgeStreamEvent(ctx, ev), nil

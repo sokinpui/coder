@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"time"
-
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 )
@@ -15,7 +13,6 @@ func (m Model) Init() tea.Cmd {
 		m.Chat.Spinner.Tick,
 		m.updateTokenCountCmd(),
 		m.renderUncachedCmd(),
-		idleCheckTickCmd(),
 	}
 	if m.Chat.AutoSubmitPending {
 		cmds = append(cmds, loadInitialContextCmd(m.Session))
@@ -30,34 +27,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	)
 
 	if wheelMsg, ok := msg.(MouseWheelScrollMsg); ok {
-		m.LastActivityAt = time.Now()
-		var wakeCmd tea.Cmd
-		if m.IsHibernated {
-			m, wakeCmd = m.wakeFromHibernation()
-		}
-		nextModel, scrollCmd := m.handleWheelScroll(wheelMsg.Lines)
-		return nextModel, tea.Batch(wakeCmd, scrollCmd)
+		return m.handleWheelScroll(wheelMsg.Lines)
 	}
 
 	if mouseMsg, ok := msg.(tea.MouseMsg); ok {
-		var wakeCmd tea.Cmd
-		if _, isMotion := mouseMsg.(tea.MouseMotionMsg); !isMotion {
-			m.LastActivityAt = time.Now()
-			if m.IsHibernated {
-				m, wakeCmd = m.wakeFromHibernation()
-			}
-		}
-		nextModel, mouseCmd := m.handleMouseMsg(mouseMsg)
-		return nextModel, tea.Batch(wakeCmd, mouseCmd)
+		return m.handleMouseMsg(mouseMsg)
 	}
 
 	// Reset cycling flag on any key press that is not Tab.
-	var wakeCmd tea.Cmd
 	if pasteMsg, ok := msg.(tea.PasteMsg); ok {
-		m.LastActivityAt = time.Now()
-		if m.IsHibernated {
-			m, wakeCmd = m.wakeFromHibernation()
-		}
 		switch m.ActiveOverlay {
 		case overlayBtw:
 			m.Btw.Input, cmd = m.Btw.Input.Update(pasteMsg)
@@ -65,7 +43,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.Btw.Input.SetValue(cleaned)
 			}
 			m.Btw.layout(m.Width, m.Height)
-			return m, tea.Batch(wakeCmd, cmd)
+			return m, cmd
 		case overlayCommandPalette:
 			prevVal := m.CommandPalette.Input.Value()
 			m.CommandPalette.Input, cmd = m.CommandPalette.Input.Update(pasteMsg)
@@ -75,23 +53,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.CommandPalette.Input.Value() != prevVal {
 				m.CommandPalette.updateSuggestions(m)
 			}
-			return m, tea.Batch(wakeCmd, cmd)
+			return m, cmd
 		case overlaySelector:
 			if m.Selector.IsSearching {
 				m.Selector.SearchInput, cmd = m.Selector.SearchInput.Update(pasteMsg)
 				m.Selector.UpdateFilter()
-				return m, tea.Batch(wakeCmd, cmd)
+				return m, cmd
 			}
-			return m, wakeCmd
+			return m, nil
 		}
 	}
 
 	key, isKey := msg.(tea.KeyPressMsg)
 	if isKey {
-		m.LastActivityAt = time.Now()
-		if m.IsHibernated {
-			m, wakeCmd = m.wakeFromHibernation()
-		}
 		if key.Code != tea.KeyTab {
 			m.Chat.IsCyclingCompletions = false
 		}
@@ -124,7 +98,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if isKey {
 		newModel, cmd, handled = m.handleKeyPress(key)
 		if handled {
-			return newModel, tea.Batch(wakeCmd, cmd)
+			return newModel, cmd
 		}
 		m = newModel.(Model)
 	} else {
@@ -135,9 +109,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = newModel.(Model)
 	}
 
-	if wakeCmd != nil {
-		cmds = append(cmds, wakeCmd)
-	}
 	if cmd != nil {
 		cmds = append(cmds, cmd)
 	}

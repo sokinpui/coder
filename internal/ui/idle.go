@@ -54,7 +54,6 @@ func (m Model) newSession(mode string) (Model, tea.Cmd) {
 
 	m.ActiveOverlay = overlayNone
 	m.Session = newSess
-	m.IsHibernated = false
 	m.ClearCache()
 	m.addActiveSession(newSess)
 	m.AvailableCommands = newSess.GetSupportedCommands()

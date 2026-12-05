@@ -10,12 +10,9 @@ import (
 
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/engine/commands"
-	"github.com/sokinpui/coder/internal/engine/pdf"
-	"github.com/sokinpui/coder/internal/engine/source"
 	"github.com/sokinpui/coder/internal/project"
 	"github.com/sokinpui/coder/internal/types"
 	"github.com/sokinpui/coder/internal/ui/markdown"
-	"github.com/sokinpui/coder/pkg/pti"
 
 	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/textarea"
@@ -34,7 +31,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	case tea.BackgroundColorMsg:
 		isDark := msg.IsDark()
 		setDarkTheme(isDark)
-		if markdown.SetDarkBackground(isDark) && !m.IsHibernated {
+		if markdown.SetDarkBackground(isDark) {
 			m.ClearCache()
 			if renderer, err := markdown.NewRenderer(m.Chat.Viewport.Width); err == nil {
 				m.GlamourRenderer = renderer
@@ -47,9 +44,6 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	case modelsFetchedMsg:
 		m.Chat.IsFetchingModels = false
 		if msg.err != nil {
-			if m.IsHibernated {
-				m, _ = m.wakeFromHibernation()
-			}
 			m.Session.AddMessages(types.Message{
 				Type:    types.CommandErrorResultMessage,
 				Content: fmt.Sprintf("Failed to fetch models: %v", msg.err),
@@ -65,9 +59,6 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		cfg.AvailableModels = msg.models
 
 		if len(msg.models) == 0 {
-			if m.IsHibernated {
-				m, _ = m.wakeFromHibernation()
-			}
 			m.Session.AddMessages(types.Message{
 				Type:    types.CommandErrorResultMessage,
 				Content: "Warning: Server returned no available models.",
@@ -97,9 +88,6 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		}
 
 		if hasError {
-			if m.IsHibernated {
-				m, _ = m.wakeFromHibernation()
-			}
 			errorStrings = append(errorStrings, fmt.Sprintf("Available models: %v", msg.models))
 			m.Session.AddMessages(types.Message{
 				Type:    types.CommandErrorResultMessage,
@@ -476,7 +464,6 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				oldSess.SetQueuedPrompts(nil)
 			}
 			m.Session = msg.newSess
-			m.IsHibernated = false
 			m.Chat.EventSub = nil
 			m.ClearCache()
 			m.setQueuedPrompts(oldQueue)
@@ -507,7 +494,6 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 
 		m.ActiveOverlay = overlayNone
 		m.Session = msg.sess
-		m.IsHibernated = false
 		m.Chat.EventSub = nil
 		m.ClearCache()
 		m.syncActiveQueue()
@@ -558,7 +544,6 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		oldSess := m.Session
 		m.ActiveOverlay = overlayNone
 		m.Session = msg.sess
-		m.IsHibernated = false
 		m.Chat.EventSub = m.Chat.SessionSubs[msg.sess.GetID()]
 		m.syncActiveQueue()
 		m.ClearCache()
@@ -628,25 +613,6 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 1 && len(m.Selector.Tabs) > 0 {
 			m = m.refreshHistorySelectorItems()
 		}
-		return m, nil, true
-
-	case idleCheckTickMsg:
-		if m.shouldHibernateForeground() {
-			if m.Session.HasChatHistory() || m.Session.GetHistoryFilename() != "" {
-				if err := m.Session.SaveConversation(); err == nil && m.Session.GetHistoryFilename() != "" {
-					m = m.hibernateForegroundSession()
-					return m, tea.Batch(idleCheckTickCmd(), releaseOSMemoryCmd()), true
-				}
-			} else {
-				m.Session.ReleaseMemory()
-				m.ClearCache()
-				releaseGlobalCaches()
-				return m, tea.Batch(idleCheckTickCmd(), releaseOSMemoryCmd()), true
-			}
-		}
-		return m, idleCheckTickCmd(), true
-
-	case osMemoryReleasedMsg:
 		return m, nil, true
 
 	case PasteResultMsg:
@@ -868,12 +834,6 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			if err == nil {
 				m.GlamourRenderer = renderer
 			}
-			if m.IsHibernated {
-				var wakeCmd tea.Cmd
-				m, wakeCmd = m.wakeFromHibernation()
-				m.LastActivityAt = time.Now()
-				return m, wakeCmd, false
-			}
 			m.syncViewport(0)
 			if m.Chat.AutoScroll || m.Chat.Viewport.PastBottom() {
 				m.Chat.Viewport.GotoBottom()
@@ -950,76 +910,4 @@ func (m Model) finishBackgroundSession(targetSess engine.EngineSession) (tea.Mod
 		return m, cmd, true
 	}
 	return m, nil, true
-}
-
-func (m Model) shouldHibernateForeground() bool {
-	if m.IsHibernated || m.Quitting || m.State != stateIdle || m.ActiveOverlay != overlayNone || m.needsSpinner() {
-		return false
-	}
-	if m.Session == nil || m.Session.IsStreaming() || len(m.Session.GetQueuedPrompts()) > 0 {
-		return false
-	}
-	return !m.LastActivityAt.IsZero() && time.Since(m.LastActivityAt) >= foregroundIdleTimeout
-}
-
-func (m Model) hibernateForegroundSession() Model {
-	m.Session.Hibernate()
-	m.IsHibernated = true
-	m.ClearCache()
-	ClearKittyImageCache()
-	releaseGlobalCaches()
-	m.Chat.RenderedLines = nil
-	m.Chat.MsgLineSlices = nil
-	m.Chat.MessageSpans = nil
-	m.Chat.MsgLineMetas = nil
-	m.Chat.MediaSpans = nil
-	m.Chat.MessageLineOffsets = nil
-	m.Chat.LastRenderedWidth = 0
-	m.Chat.LastStreamingTailStart = -1
-	m.Chat.ViewportDirty = false
-	m.Chat.DirtyFromMsg = 0
-	m.Chat.Selection = TextSelection{}
-	m.Chat.Viewport.SetLines(nil)
-	return m
-}
-
-func releaseGlobalCaches() {
-	pdf.ClearPageCache()
-	source.ClearCache()
-	_ = pti.ClosePool()
-}
-
-func (m Model) wakeFromHibernation() (Model, tea.Cmd) {
-	if !m.IsHibernated {
-		return m, nil
-	}
-	wasAtBottom := m.Chat.AutoScroll || m.Chat.Viewport.AtBottom()
-	oldY := m.Chat.Viewport.YOffset
-
-	m.IsHibernated = false
-	if m.Session == nil {
-		return m, nil
-	}
-	filename := m.Session.GetHistoryFilename()
-	if filename == "" {
-		return m, nil
-	}
-	if err := m.Session.LoadConversation(filename); err != nil {
-		m.StatusBarMessage = fmt.Sprintf("Failed to restore hibernated session: %v", err)
-		return m, clearStatusBarCmd()
-	}
-	welcome := types.Message{Type: types.InitMessage, Content: welcomeMessage}
-	dirInfo := types.Message{Type: types.DirectoryMessage, Content: project.DirInfo()}
-	m.Session.PrependMessages(welcome, dirInfo)
-	m.syncActiveQueue()
-	m = m.updateLayout()
-	m.syncViewport(0)
-	if wasAtBottom {
-		m.Chat.Viewport.GotoBottom()
-		m.Chat.AutoScroll = true
-	} else {
-		maxOffset := max(0, len(m.Chat.RenderedLines)-m.Chat.Viewport.Height)
-		m.Chat.Viewport.SetYOffset(clamp(oldY, 0, maxOffset))
-	}
-	return m, tea.Batch(m.renderUncachedCmd(), m.updateTokenCountCmd())
 }

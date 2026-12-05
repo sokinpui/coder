@@ -2,7 +2,6 @@ package ui
 
 import (
 	"sort"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/config"
@@ -48,8 +47,6 @@ type Model struct {
 	TokenCount          int
 	ToolMode            ToolViewMode
 	KittyImage          bool
-	LastActivityAt      time.Time
-	IsHibernated        bool
 }
 
 func NewModel(sess engine.EngineSession, initialInput string) (Model, error) {
@@ -86,7 +83,6 @@ func NewModel(sess engine.EngineSession, initialInput string) (Model, error) {
 		CommandDescriptions: commandDescriptions,
 		ToolMode:            ToolViewCompact,
 		KittyImage:          kittyImage,
-		LastActivityAt:      time.Now(),
 	}
 	return m, nil
 }

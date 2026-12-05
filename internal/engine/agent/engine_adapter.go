@@ -217,7 +217,6 @@ func (s *Session) Regenerate(messageIndex int) (<-chan types.SessionEvent, error
 		return nil, fmt.Errorf("invalid index for regeneration: %d", messageIndex)
 	}
 	s.Messages = s.Messages[:messageIndex+1]
-	s.hibernated = false
 	s.mu.Unlock()
 	return s.runAgentLoop(context.Background())
 }
@@ -228,7 +227,6 @@ func (s *Session) Submit(ctx context.Context, input string) (<-chan types.Sessio
 		Type:    types.UserMessage,
 		Content: input,
 	})
-	s.hibernated = false
 	s.mu.Unlock()
 	return s.runAgentLoop(ctx)
 }

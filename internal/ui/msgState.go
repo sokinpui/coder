@@ -114,8 +114,6 @@ type (
 		sessID string
 		err    error
 	}
-	idleCheckTickMsg    struct{}
-	osMemoryReleasedMsg struct{}
 	pasteResultMsg      = PasteResultMsg
 	shellFinishedMsg    struct {
 		cmdStr string

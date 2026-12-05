@@ -39,7 +39,6 @@ type Session struct {
 	contextLoadedAt    time.Time
 	isStreaming        bool
 	queuedPrompts      []string
-	hibernated         bool
 }
 
 func New(cfg *config.Config, mode string, instruction string, contextFiles []string) (*Session, error) {
@@ -304,16 +303,4 @@ func (s *Session) ReleaseMemory() {
 	types.StripTransientMediaData(s.messages)
 	s.projectSourceFiles = nil
 	s.contextLoadedAt = time.Time{}
-}
-
-func (s *Session) Hibernate() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.isStreaming || s.historyFilename == "" {
-		return
-	}
-	s.messages = nil
-	s.projectSourceFiles = nil
-	s.contextLoadedAt = time.Time{}
-	s.hibernated = true
 }

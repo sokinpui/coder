@@ -16,7 +16,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,8 +26,6 @@ import (
 )
 
 const statusBarMessageDuration = 1 * time.Second
-const foregroundIdleTimeout = 5 * time.Minute
-const idleCheckInterval = 30 * time.Second
 
 func listenForEvents(sessID string, sub <-chan types.SessionEvent) tea.Cmd {
 	return func() tea.Msg {
@@ -521,20 +518,6 @@ func saveConversationCmd(sess engine.EngineSession) tea.Cmd {
 			sessID: sessID,
 			err:    err,
 		}
-	}
-}
-
-func idleCheckTickCmd() tea.Cmd {
-	return tea.Tick(idleCheckInterval, func(t time.Time) tea.Msg {
-		return idleCheckTickMsg{}
-	})
-}
-
-func releaseOSMemoryCmd() tea.Cmd {
-	return func() tea.Msg {
-		runtime.GC()
-		debug.FreeOSMemory()
-		return osMemoryReleasedMsg{}
 	}
 }
 

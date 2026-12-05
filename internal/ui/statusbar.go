@@ -104,8 +104,6 @@ func (m Model) StatusView() string {
 		items = append(items, StatusStyle.Render("-- COMMAND --"))
 	} else if m.ActiveOverlay == overlaySelector && m.Selector.Title != "" && !m.Selector.ShowSearch {
 		items = append(items, StatusStyle.Render("-- ATOMIC MSG --"))
-	} else if m.IsHibernated {
-		items = append(items, StatusStyle.Render("-- HIBERNATED --"))
 	}
 
 	return RenderStatusBar(m.Width, titlePart, items)
