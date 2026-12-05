@@ -54,7 +54,7 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			if m.Chat.IsStreaming {
 				if m.canInputWhileStreaming() && strings.TrimSpace(msg.content) != "" {
 					m.enqueuePrompt(msg.content)
-					m.Chat.TextArea.Reset()
+					m.resetInput()
 					m = m.updateLayout()
 				}
 				m.Chat.TextArea.Focus()

@@ -101,6 +101,7 @@ func (m Model) cancelGeneration() (Model, tea.Cmd) {
 	}
 
 	m.Chat.TextArea.Focus()
+	m.syncSessionDraft()
 	m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-2))
 	m.Chat.Viewport.GotoBottom()
 	m = m.updateLayout()
@@ -129,18 +130,18 @@ func (m Model) handleKeyPressGenerating(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 		if commands.IsCommand(input) {
 			if cmdName, args, isCmd := commands.ParseCommand(input); isCmd && cmdName == "queue" {
 				_ = args
-				m.Chat.TextArea.Reset()
+				m.resetInput()
 				m = m.updateLayout()
 				newModel, cmd := m.openQueueSelector()
 				return newModel, cmd, true
 			} else if isCmd && cmdName == "btw" {
-				m.Chat.TextArea.Reset()
+				m.resetInput()
 				m = m.updateLayout()
 				newModel, cmd, _ := m.openBtwOverlay(args)
 				return newModel, cmd, true
 			}
 			m.enqueuePrompt(input)
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 			m = m.updateLayout()
 			return m, nil, true
 		}
@@ -173,18 +174,18 @@ func (m Model) handleKeyPressGenerating(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 				return m, nil, true
 			}
 			if cmdName, args, isCmd := commands.ParseCommand(input); isCmd && cmdName == "queue" {
-				m.Chat.TextArea.Reset()
+				m.resetInput()
 				m = m.updateLayout()
 				newModel, cmd := m.openQueueSelector()
 				return newModel, cmd, true
 			} else if isCmd && cmdName == "btw" {
-				m.Chat.TextArea.Reset()
+				m.resetInput()
 				m = m.updateLayout()
 				newModel, cmd, _ := m.openBtwOverlay(args)
 				return newModel, cmd, true
 			}
 			m.enqueuePrompt(input)
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 			m = m.updateLayout()
 			return m, nil, true
 		case km.Editor:

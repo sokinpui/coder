@@ -451,6 +451,7 @@ func (m Model) branchFromMessage(currIdx int) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	m.syncSessionDraft()
 	oldSess := m.Session
 	newSess, err := m.Session.Branch(endIdx)
 	if err != nil {
@@ -474,9 +475,10 @@ func (m Model) branchFromMessage(currIdx int) (tea.Model, tea.Cmd) {
 	sort.Strings(m.AvailableCommands)
 	m.StatusBarMessage = "Branched to a new session."
 	m.Chat.LastInteractionFailed = false
+	m = m.restoreSessionDraft()
+	m = m.updateLayout()
 	m.syncViewport(0)
 	m.Chat.Viewport.GotoBottom()
-	m = m.updateLayout()
 	if m.shouldFocusTextArea() {
 		m.Chat.TextArea.Focus()
 	}

@@ -158,11 +158,12 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				}
 				m.Chat.EventSub = nil
 				if !m.canInputWhileStreaming() {
-					m.Chat.TextArea.Reset()
+					m.resetInput()
 				}
 				if m.shouldFocusTextArea() {
 					m.Chat.TextArea.Focus()
 				}
+				m.syncSessionDraft()
 			} else if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 1 && len(m.Selector.Tabs) > 0 {
 				m = m.refreshHistorySelectorItems()
 			}
@@ -334,10 +335,11 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 
 		m.Chat.EventSub = nil
 		if !m.canInputWhileStreaming() {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		m.StatusText = ""
 		m = m.updateLayout()
+		m.syncSessionDraft()
 
 		if q := m.currentQueuedPrompts(); !m.Chat.LastInteractionFailed && len(q) > 0 {
 			nextInput := q[0]
@@ -466,11 +468,15 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				return m, tea.Batch(m.updateTokenCountCmd(), m.renderUncachedCmd(), textarea.Blink), true
 			}
 
+			m.syncSessionDraft()
 			oldSess := m.Session
 			var oldQueue []string
+			var oldDraft string
 			if oldSess != nil {
 				oldQueue = oldSess.GetQueuedPrompts()
 				oldSess.SetQueuedPrompts(nil)
+				oldDraft = oldSess.GetDraftInput()
+				oldSess.SetDraftInput("")
 			}
 			m.Session = msg.newSess
 			m.Chat.EventSub = nil
@@ -481,10 +487,12 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.CommandDescriptions = msg.newSess.GetCommandDescriptions()
 			sort.Strings(m.AvailableCommands)
 			m.StatusBarMessage = "Branched to compacted session."
-			m.syncViewport(0)
-			m.Chat.Viewport.GotoBottom()
+			msg.newSess.SetDraftInput(oldDraft)
+			m = m.restoreSessionDraft()
 			m.Chat.TextArea.Focus()
 			m = m.updateLayout()
+			m.syncViewport(0)
+			m.Chat.Viewport.GotoBottom()
 			return m, tea.Batch(clearStatusBarCmd(), m.updateTokenCountCmd(), m.renderUncachedCmd(), textarea.Blink, m.retireSessionCmd(oldSess)), true
 		}
 		return m, nil, true
@@ -499,6 +507,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			return m, tea.Batch(clearStatusBarCmd(), textarea.Blink), true
 		}
 
+		m.syncSessionDraft()
 		oldSess := m.Session
 
 		m.ActiveOverlay = overlayNone
@@ -537,8 +546,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		}
 
 		m.Chat.LastInteractionFailed = false
-		m.Chat.TextArea.Reset()
-		m.Chat.TextArea.SetHeight(1)
+		m = m.restoreSessionDraft()
 		m = m.updateLayout()
 		m.syncViewport(0)
 		m.Chat.Viewport.GotoBottom()
@@ -550,6 +558,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		return m, tea.Batch(cmds...), true
 
 	case switchActiveSessionMsg:
+		m.syncSessionDraft()
 		oldSess := m.Session
 		m.ActiveOverlay = overlayNone
 		m.Session = msg.sess
@@ -582,8 +591,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.Chat.TextArea.Focus()
 		}
 		m.Chat.LastInteractionFailed = false
-		m.Chat.TextArea.Reset()
-		m.Chat.TextArea.SetHeight(1)
+		m = m.restoreSessionDraft()
 		m = m.updateLayout()
 		m.syncViewport(0)
 		m.Chat.Viewport.GotoBottom()
@@ -805,11 +813,12 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			}
 			m.Chat.EventSub = nil
 			if !m.canInputWhileStreaming() {
-				m.Chat.TextArea.Reset()
+				m.resetInput()
 			}
 			if m.shouldFocusTextArea() {
 				m.Chat.TextArea.Focus()
 			}
+			m.syncSessionDraft()
 		}
 		return m, saveConversationCmd(targetSess), true
 

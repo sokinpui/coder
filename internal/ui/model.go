@@ -2,6 +2,7 @@ package ui
 
 import (
 	"sort"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/config"
@@ -299,6 +300,9 @@ func (m *Model) retireSessionCmd(oldSess engine.EngineSession) tea.Cmd {
 	if oldSess.HasChatHistory() || oldSess.GetHistoryFilename() != "" || len(oldSess.GetQueuedPrompts()) > 0 {
 		return saveConversationCmd(oldSess)
 	}
+	if strings.TrimSpace(oldSess.GetDraftInput()) != "" {
+		return nil
+	}
 	oldSess.ReleaseMemory()
 	m.removeActiveSession(oldSess.GetID())
 	return nil
@@ -369,6 +373,35 @@ func (m *Model) enqueuePrompt(prompt string) {
 
 func (m *Model) syncActiveQueue() {
 	m.Chat.QueuedPrompts = m.currentQueuedPrompts()
+}
+
+func (m *Model) syncSessionDraft() {
+	if m.Session == nil {
+		return
+	}
+	m.Session.SetDraftInput(m.Chat.TextArea.Value())
+}
+
+func (m Model) restoreSessionDraft() Model {
+	draft := ""
+	if m.Session != nil {
+		draft = m.Session.GetDraftInput()
+	}
+	m.Chat.TextArea.SetValue(draft)
+	m.Chat.TextArea.CursorEnd()
+	m.Chat.ShowPalette = false
+	m.Chat.PaletteFilteredCommands = nil
+	m.Chat.PaletteFilteredArguments = nil
+	m.Chat.PaletteCursor = 0
+	m.Chat.PaletteOffset = 0
+	return m.updatePalette()
+}
+
+func (m *Model) resetInput() {
+	m.Chat.TextArea.Reset()
+	if m.Session != nil {
+		m.Session.SetDraftInput("")
+	}
 }
 
 func (m Model) needsSpinner() bool {

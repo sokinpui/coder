@@ -43,6 +43,7 @@ func Start(sess engine.EngineSession, prompt string) error {
 	// Save conversation on exit
 	if m, ok := finalModel.(*Manager); ok {
 		if m.Main != nil {
+			m.Main.syncSessionDraft()
 			for _, s := range m.Main.ActiveSessions {
 				if s != nil {
 					_ = s.SaveConversation()

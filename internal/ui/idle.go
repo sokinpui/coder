@@ -45,6 +45,7 @@ func (m Model) handleEvent(event types.Event) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) newSession(mode string) (Model, tea.Cmd) {
+	m.syncSessionDraft()
 	oldSess := m.Session
 
 	newSess, err := m.Session.CreateNew(mode)
@@ -71,17 +72,12 @@ func (m Model) newSession(mode string) (Model, tea.Cmd) {
 	m.Chat.EventSub = nil
 	m.Chat.LastInteractionFailed = false
 	m.syncActiveQueue()
-	m.Chat.TextArea.Reset()
-	m.Chat.ShowPalette = false
-	m.Chat.PaletteFilteredCommands = nil
-	m.Chat.PaletteFilteredArguments = nil
 	m.Chat.IsPastingImage = false
-	m.Chat.PaletteCursor = 0
-	m.Chat.PaletteOffset = 0
+	m = m.restoreSessionDraft()
 	m.Chat.TextArea.Focus()
-	m.Chat.Viewport.GotoTop()
-	m.syncViewport(0)
 	m = m.updateLayout()
+	m.syncViewport(0)
+	m.Chat.Viewport.GotoTop()
 
 	return m, tea.Batch(m.retireSessionCmd(oldSess), m.updateTokenCountCmd(), m.renderUncachedCmd())
 }
@@ -99,7 +95,7 @@ func (m Model) submitInput(input string, resetTextArea bool) (tea.Model, tea.Cmd
 
 	if !commands.IsCommand(input) {
 		if resetTextArea {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		return m.submitPrompt(input)
 	}
@@ -117,15 +113,21 @@ func (m Model) submitInput(input string, resetTextArea bool) (tea.Model, tea.Cmd
 
 	switch cmdOut.Type {
 	case types.Quit:
+		if resetTextArea {
+			m.resetInput()
+		}
 		m.Quitting = true
 		return m, tea.Quit
 	case types.NewSessionStarted:
+		if resetTextArea {
+			m.resetInput()
+		}
 		return m.newSession(cmdOut.Mode)
 	case types.ShellExecutionStarted:
 		m.ActiveOverlay = overlayNone
 		m.Chat.TextArea.Blur()
 		if resetTextArea {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		return m, execShellCmd(cmdOut.Payload)
 	case types.NoOp:
@@ -136,7 +138,7 @@ func (m Model) submitInput(input string, resetTextArea bool) (tea.Model, tea.Cmd
 	m.Chat.Viewport.GotoBottom()
 	m = m.updateLayout()
 	if resetTextArea && !shouldPreserve {
-		m.Chat.TextArea.Reset()
+		m.resetInput()
 	}
 
 	if cmdOut.SubmitPrompt != "" {
@@ -178,49 +180,49 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 	switch cmdName {
 	case "msg", "cards":
 		if resetInput {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		newModel, cmd := m.openAtomicMsgMode()
 		return newModel, cmd, true
 
 	case "branch":
 		if resetInput {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		newModel, cmd := m.openAtomicMsgModeWithAction(atomicActionBranch)
 		return newModel, cmd, true
 
 	case "edit":
 		if resetInput {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		newModel, cmd := m.openAtomicMsgModeWithAction(atomicActionEdit)
 		return newModel, cmd, true
 
 	case "gen":
 		if resetInput {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		newModel, cmd := m.openAtomicMsgModeWithAction(atomicActionRegenerate)
 		return newModel, cmd, true
 
 	case "history":
 		if resetInput {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		newModel, cmd := m.openHistorySelector(0)
 		return newModel, cmd, true
 
 	case "active":
 		if resetInput {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		newModel, cmd := m.openHistorySelector(1)
 		return newModel, cmd, true
 
 	case "skills":
 		if resetInput {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		newModel, cmd := m.openSkillsSelector()
 		return newModel, cmd, true
@@ -228,7 +230,7 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 	case "template":
 		if strings.TrimSpace(args) == "" {
 			if resetInput {
-				m.Chat.TextArea.Reset()
+				m.resetInput()
 			}
 			newModel, cmd := m.openTemplateSelector()
 			return newModel, cmd, true
@@ -242,7 +244,7 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 				return m, clearStatusBarCmd(), true
 			}
 			if resetInput {
-				m.Chat.TextArea.Reset()
+				m.resetInput()
 			}
 			newModel, cmd := m.openModeSelector()
 			return newModel, cmd, true
@@ -252,7 +254,7 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 	case "model":
 		if strings.TrimSpace(args) == "" {
 			if resetInput {
-				m.Chat.TextArea.Reset()
+				m.resetInput()
 			}
 			newModel, cmd := m.openModelSelector("")
 			return newModel, cmd, true
@@ -265,7 +267,7 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 		}
 		if strings.TrimSpace(args) == "" {
 			if resetInput {
-				m.Chat.TextArea.Reset()
+				m.resetInput()
 			}
 			newModel, cmd := m.openReasoningSelector()
 			return newModel, cmd, true
@@ -282,7 +284,7 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 		}
 		if strings.TrimSpace(args) == "" {
 			if resetInput {
-				m.Chat.TextArea.Reset()
+				m.resetInput()
 			}
 			files := ctxCtrl.GetContextFiles()
 			if len(files) == 0 {
@@ -303,14 +305,14 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 			return m, nil, false
 		}
 		if resetInput {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		newModel, cmd := m.showQuickView("/list")
 		return newModel, cmd, true
 
 	case "help":
 		if resetInput {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		newModel, cmd := m.showQuickView("/" + cmdName)
 		return newModel, cmd, true
@@ -318,7 +320,7 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 	case "config":
 		if strings.TrimSpace(args) != "reload" {
 			if resetInput {
-				m.Chat.TextArea.Reset()
+				m.resetInput()
 			}
 			newModel, cmd := m.showQuickView("/config")
 			return newModel, cmd, true
@@ -327,14 +329,14 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 
 	case "image":
 		if resetInput {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		newModel := m.toggleKittyImage(args)
 		return newModel, clearStatusBarCmd(), true
 
 	case "btw":
 		if resetInput {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		newModel, cmd, _ := m.openBtwOverlay(args)
 		return newModel, cmd, true
@@ -344,7 +346,7 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 			return m, nil, false
 		}
 		if resetInput {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		newModel, cmd := m.openQueueSelector()
 		return newModel, cmd, true
@@ -354,7 +356,7 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 			return m, nil, false
 		}
 		if resetInput {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 		}
 		if m.Chat.CompactCancel != nil {
 			m.Chat.CompactCancel()
@@ -502,7 +504,7 @@ func (m Model) handleKeyPressIdle(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool
 	switch keyStr {
 	case km.Msg, "esc":
 		if commands.IsCommand(m.Chat.TextArea.Value()) {
-			m.Chat.TextArea.Reset()
+			m.resetInput()
 			m.Chat.CtrlCPressed = false
 			return m, nil, false
 		}

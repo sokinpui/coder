@@ -356,6 +356,8 @@ func (m Model) refreshHistorySelectorItems() Model {
 			marker = "*"
 		} else if sess.IsStreaming() {
 			marker = "[running]"
+		} else if strings.TrimSpace(sess.GetDraftInput()) != "" {
+			marker = "[draft]"
 		}
 		items = append(items, SelectorItem{
 			ID:          sess.GetID(),
