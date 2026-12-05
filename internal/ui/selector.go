@@ -279,9 +279,9 @@ func (s *SelectorModel) View(main *Model) string {
 			activeGroupID = s.FilteredItems[s.Cursor].GroupID
 		}
 
-		itemWidth := max(20, s.Width-4)
+		innerWidth := max(20, s.Width-PaletteContainerStyle.GetHorizontalFrameSize())
+		itemWidth := innerWidth
 		if s.ShowPreview {
-			innerWidth := max(30, s.Width-6)
 			leftWidth := (innerWidth * 45) / 100
 			itemWidth = max(15, leftWidth-2)
 		}
@@ -317,13 +317,12 @@ func (s *SelectorModel) View(main *Model) string {
 			prefixW := lipgloss.Width(prefix)
 			contentW := max(5, itemWidth-prefixW)
 			titleW := lipgloss.Width(item.Title)
+			descW := lipgloss.Width(desc)
 
 			var line string
-			if s.ShowPreview || desc == "" || contentW <= titleW+5 {
-				title := item.Title
-				if titleW > contentW {
-					title = ansi.Truncate(title, contentW, "...")
-				}
+			switch {
+			case s.ShowPreview || desc == "":
+				title := ansi.Truncate(item.Title, contentW, "...")
 				if isCursor || isSelected {
 					line = PaletteSelectedItemStyle.Render(prefix + title)
 				} else if isGroupMember {
@@ -331,17 +330,41 @@ func (s *SelectorModel) View(main *Model) string {
 				} else {
 					line = prefix + PaletteItemStyle.Render(title)
 				}
-			} else {
-				title := item.Title
+			case titleW+2+descW <= contentW:
+				if isCursor || isSelected {
+					line = PaletteSelectedItemStyle.Render(prefix+item.Title) + "  " + PaletteDescriptionStyle.Render(desc)
+				} else if isGroupMember {
+					line = PaletteGroupMemberStyle.Render(prefix+item.Title) + "  " + PaletteDescriptionStyle.Render(desc)
+				} else {
+					line = prefix + PaletteItemStyle.Render(item.Title) + "  " + PaletteDescriptionStyle.Render(desc)
+				}
+			case descW <= 22 && contentW > descW+12:
+				title := ansi.Truncate(item.Title, contentW-descW-2, "...")
+				if isCursor || isSelected {
+					line = PaletteSelectedItemStyle.Render(prefix+title) + "  " + PaletteDescriptionStyle.Render(desc)
+				} else if isGroupMember {
+					line = PaletteGroupMemberStyle.Render(prefix+title) + "  " + PaletteDescriptionStyle.Render(desc)
+				} else {
+					line = prefix + PaletteItemStyle.Render(title) + "  " + PaletteDescriptionStyle.Render(desc)
+				}
+			case contentW > titleW+5:
 				availForDesc := contentW - titleW - 2
 				descText := ansi.Truncate(desc, availForDesc, "...")
-
 				if isCursor || isSelected {
-					line = PaletteSelectedItemStyle.Render(prefix+title) + "  " + PaletteDescriptionStyle.Render(descText)
+					line = PaletteSelectedItemStyle.Render(prefix+item.Title) + "  " + PaletteDescriptionStyle.Render(descText)
 				} else if isGroupMember {
-					line = PaletteGroupMemberStyle.Render(prefix+title) + "  " + PaletteDescriptionStyle.Render(descText)
+					line = PaletteGroupMemberStyle.Render(prefix+item.Title) + "  " + PaletteDescriptionStyle.Render(descText)
 				} else {
-					line = prefix + PaletteItemStyle.Render(title) + "  " + PaletteDescriptionStyle.Render(descText)
+					line = prefix + PaletteItemStyle.Render(item.Title) + "  " + PaletteDescriptionStyle.Render(descText)
+				}
+			default:
+				title := ansi.Truncate(item.Title, contentW, "...")
+				if isCursor || isSelected {
+					line = PaletteSelectedItemStyle.Render(prefix + title)
+				} else if isGroupMember {
+					line = PaletteGroupMemberStyle.Render(prefix + title)
+				} else {
+					line = prefix + PaletteItemStyle.Render(title)
 				}
 			}
 
@@ -452,7 +475,7 @@ func (s *SelectorOverlay) View(main *Model) string {
 	maxWidth := max(40, main.Width-4)
 	maxHeight := max(10, main.Height-4)
 
-	modalWidth := min(90, maxWidth)
+	modalWidth := min(132, maxWidth)
 	modalHeight := min(30, maxHeight)
 	if main.Selector.ShowPreview {
 		modalWidth = max(60, min((main.Width*9)/10, maxWidth))
@@ -469,7 +492,7 @@ func (s *SelectorOverlay) View(main *Model) string {
 	if main.Selector.ShowPreview {
 		main.Selector.SearchInput.SetWidth(max(10, (modalWidth*45/100)-12))
 	} else {
-		main.Selector.SearchInput.SetWidth(modalWidth - 20)
+		main.Selector.SearchInput.SetWidth(max(10, modalWidth-PaletteContainerStyle.GetHorizontalFrameSize()-2))
 	}
 
 	content := main.Selector.View(main)

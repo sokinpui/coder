@@ -16,8 +16,8 @@ func (c *ConfirmOverlay) View(main *Model) string {
 	}
 
 	req := main.ConfirmRequest
-	modalWidth := min(84, max(50, main.Width-4))
-	contentWidth := max(20, modalWidth-6)
+	modalWidth := min(110, max(50, main.Width-4))
+	contentWidth := max(20, modalWidth-PaletteContainerStyle.GetHorizontalFrameSize())
 
 	header := PaletteHeaderStyle.Render("Tool Execution Approval")
 	toolName := ToolCallStyle.Render("⚡ " + req.ToolName)

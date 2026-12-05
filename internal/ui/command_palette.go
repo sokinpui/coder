@@ -308,7 +308,7 @@ func (o *CommandPaletteOverlay) IsVisible(main *Model) bool {
 func (o *CommandPaletteOverlay) View(main *Model) string {
 	maxWidth := max(44, main.Width-4)
 	maxHeight := max(10, main.Height-4)
-	modalWidth := min(90, maxWidth)
+	modalWidth := min(124, maxWidth)
 	modalHeight := min(26, maxHeight)
 
 	innerWidth := max(20, modalWidth-PaletteContainerStyle.GetHorizontalFrameSize())
