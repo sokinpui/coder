@@ -9,11 +9,11 @@ import (
 )
 
 func init() {
-	registerCommand("mode", modeCmd, "view or switch conversation mode (coder, chat, agent)", modeArgumentCompleter)
+	registerCommand("mode", modeCmd, "view or switch conversation mode (coder, agent)", modeArgumentCompleter)
 }
 
 func modeArgumentCompleter(s SessionController, prefix string) []string {
-	return []string{engine.ModeCoder, engine.ModeChat, engine.ModeAgent}
+	return []string{engine.ModeCoder, engine.ModeAgent}
 }
 
 func modeCmd(args string, s SessionController) (CommandOutput, bool) {
@@ -21,16 +21,16 @@ func modeCmd(args string, s SessionController) (CommandOutput, bool) {
 	if target == "" {
 		return CommandOutput{
 			Type:    types.MessagesUpdated,
-			Payload: fmt.Sprintf("Current mode: %s\nAvailable modes: %s, %s, %s", s.GetMode(), engine.ModeCoder, engine.ModeChat, engine.ModeAgent),
+			Payload: fmt.Sprintf("Current mode: %s\nAvailable modes: %s, %s", s.GetMode(), engine.ModeCoder, engine.ModeAgent),
 		}, true
 	}
-	norm := engine.NormalizeMode(target)
-	if norm != engine.ModeCoder && norm != engine.ModeChat && norm != engine.ModeAgent {
+	if !strings.EqualFold(target, engine.ModeCoder) && !strings.EqualFold(target, engine.ModeAgent) {
 		return CommandOutput{
 			Type:    types.MessagesUpdated,
-			Payload: fmt.Sprintf("Unknown mode '%s'. Valid modes: %s, %s, %s", target, engine.ModeCoder, engine.ModeChat, engine.ModeAgent),
+			Payload: fmt.Sprintf("Unknown mode '%s'. Valid modes: %s, %s", target, engine.ModeCoder, engine.ModeAgent),
 		}, false
 	}
+	norm := engine.NormalizeMode(target)
 	return switchMode(norm, s)
 }
 

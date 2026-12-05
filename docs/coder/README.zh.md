@@ -11,7 +11,6 @@ coder [files...]          # 启动交互式 TUI，将指定文件载入上下文
 coder -c                  # 以纯对话模式启动交互式 TUI（不加载文件上下文）
 coder -a [prompt]         # 以自主编程智能体模式启动交互式 TUI
 coder -p "prompt" [files] # 携带初始提示词启动会话
-coder -e -p "prompt"      # 非交互式单次执行，结果直接输出到标准输出 (stdout)
 coder --config            # 在 $EDITOR 中编辑本地 (.coder/config.yaml) 或全局配置
 coder --config -g         # 在 $EDITOR 中编辑全局配置 (~/.config/coder/config.yaml)
 ```

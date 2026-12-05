@@ -49,9 +49,7 @@ func New(cfg *config.Config, mode string, instruction string, contextFiles []str
 }
 
 func NewWithMessages(cfg *config.Config, initialMessages []types.Message, mode string, instruction string, contextFiles []string) (*Session, error) {
-	if mode == "" {
-		mode = engine.ModeCoder
-	}
+	mode = engine.NormalizeMode(mode)
 	hist, err := history.NewManager()
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize history manager: %w", err)
@@ -73,19 +71,11 @@ func NewWithMessages(cfg *config.Config, initialMessages []types.Message, mode s
 	allExclusions := append([]string{}, source.Exclusions...)
 	allExclusions = append(allExclusions, cfgCopy.Coder.Context.Exclusions...)
 
-	var resolvedContextFiles []string
-	switch mode {
-	case engine.ModeCoder:
-		initialPaths := contextFiles
-		if len(initialPaths) == 0 {
-			initialPaths = append(append([]string{}, getSafeContextDirs(cfgCopy.Coder.Context.Dirs)...), cfgCopy.Coder.Context.Files...)
-		}
-		resolvedContextFiles, _ = source.Add(nil, initialPaths, allExclusions)
-	default:
-		if len(contextFiles) > 0 {
-			resolvedContextFiles, _ = source.Add(nil, contextFiles, allExclusions)
-		}
+	initialPaths := contextFiles
+	if len(initialPaths) == 0 {
+		initialPaths = append(append([]string{}, getSafeContextDirs(cfgCopy.Coder.Context.Dirs)...), cfgCopy.Coder.Context.Files...)
 	}
+	resolvedContextFiles, _ := source.Add(nil, initialPaths, allExclusions)
 
 	s := &Session{
 		ID:              engine.NewSessionID(),

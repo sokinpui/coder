@@ -2,8 +2,8 @@ package prompt
 
 import _ "embed"
 
-//go:embed Instructions.md
+//go:embed Instructions.txt
 var Instructions string
 
-//go:embed webfetchExtract.md
+//go:embed webfetchExtract.txt
 var WebFetchExtractPrompt string

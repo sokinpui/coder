@@ -13,7 +13,7 @@ func init() {
 }
 
 func newArgumentCompleter(s SessionController, prefix string) []string {
-	return []string{engine.ModeCoder, engine.ModeChat, engine.ModeAgent}
+	return []string{engine.ModeCoder, engine.ModeAgent}
 }
 
 func newCmd(args string, s SessionController) (CommandOutput, bool) {
@@ -23,14 +23,13 @@ func newCmd(args string, s SessionController) (CommandOutput, bool) {
 	}
 	target := strings.TrimSpace(args)
 	if target != "" {
-		norm := engine.NormalizeMode(target)
-		if norm != engine.ModeCoder && norm != engine.ModeChat && norm != engine.ModeAgent {
+		if !strings.EqualFold(target, engine.ModeCoder) && !strings.EqualFold(target, engine.ModeAgent) {
 			return CommandOutput{
 				Type:    types.MessagesUpdated,
-				Payload: fmt.Sprintf("Unknown mode '%s'. Valid modes: %s, %s, %s", target, engine.ModeCoder, engine.ModeChat, engine.ModeAgent),
+				Payload: fmt.Sprintf("Unknown mode '%s'. Valid modes: %s, %s", target, engine.ModeCoder, engine.ModeAgent),
 			}, false
 		}
-		mode = norm
+		mode = engine.NormalizeMode(target)
 	}
 	return CommandOutput{Type: types.NewSessionStarted, Mode: mode}, true
 }

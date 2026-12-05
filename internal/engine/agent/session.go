@@ -422,8 +422,7 @@ func (s *Session) LoadConversation(filename string) error {
 
 func (s *Session) GenerateTitle(ctx context.Context, userPrompt string) string {
 	s.TitleGenerated = true
-	prompt := strings.Replace(coderprompt.TitleGenerationPrompt, "{{PROMPT}}", userPrompt, 1)
-	title, err := s.Runtime.Generator.GenerateTitle(ctx, prompt)
+	title, err := s.Runtime.Generator.GenerateTitle(ctx, coderprompt.TitleGenerationPrompt, userPrompt)
 	if err != nil {
 		words := strings.Fields(userPrompt)
 		numWords := min(len(words), 5)

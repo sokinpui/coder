@@ -3,12 +3,12 @@ package prompt
 import _ "embed"
 
 const (
-	ChatInstructions        = "You are a helpful assistant."
-	ProjectSourceCodeHeader = "# PROJECT SOURCE CODE\n\n"
+	ProjectSourceCodeHeader = "<project_source_code>\n"
+	ProjectSourceCodeFooter = "</project_source_code>"
 )
 
-//go:embed Instructions.md
+//go:embed Instructions.txt
 var Instructions string
 
-//go:embed titleGenerate.md
+//go:embed titleGenerate.txt
 var TitleGenerationPrompt string

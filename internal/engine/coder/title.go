@@ -19,9 +19,7 @@ func (s *Session) GenerateTitle(ctx context.Context, userPrompt string) string {
 	s.Runtime.Config = s.config.Coder.ModelConfig()
 	s.Runtime.Generator.TitleModel = s.config.Title.ModelCode
 
-	prompt := strings.Replace(coderprompt.TitleGenerationPrompt, "{{PROMPT}}", userPrompt, 1)
-
-	title, err := s.Runtime.GenerateTitle(ctx, prompt)
+	title, err := s.Runtime.GenerateTitle(ctx, coderprompt.TitleGenerationPrompt, userPrompt)
 	if err != nil {
 		words := strings.Fields(userPrompt)
 		numWords := min(len(words), 5)

@@ -15,7 +15,6 @@ import (
 
 const (
 	ModeCoder = "coder"
-	ModeChat  = "chat"
 	ModeAgent = "agent"
 )
 
@@ -52,8 +51,6 @@ func NewSession(cfg *config.Config, mode string, instruction string, contextFile
 
 func NormalizeMode(mode string) string {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case ModeChat:
-		return ModeChat
 	case ModeAgent:
 		return ModeAgent
 	default:

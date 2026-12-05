@@ -18,11 +18,11 @@ func Execute(ctx context.Context, gen *generation.Generator, modelCfg *config.Mo
 		return "", fmt.Errorf("no messages to compact")
 	}
 
-	transcript := buildTranscript(span)
+	transcript := strings.TrimSpace(buildTranscript(span))
 	chatMsgs := []types.ChatMessage{
 		{
 			Role: types.RoleUser,
-			Content: fmt.Sprintf("Here is the conversation history to condense:\n\n%s\n"+
+			Content: fmt.Sprintf("Here is the conversation history to condense:\n\n<conversation_history>\n%s\n</conversation_history>\n\n"+
 				"Please generate the structured compaction checkpoint according to instructions.", transcript),
 		},
 	}

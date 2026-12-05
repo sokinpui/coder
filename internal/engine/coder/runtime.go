@@ -29,6 +29,6 @@ func (r *Runtime) Execute(ctx context.Context, systemInstruction string, message
 	r.Generator.GenerateTask(ctx, systemInstruction, messages, nil, streamChan, &cfg)
 }
 
-func (r *Runtime) GenerateTitle(ctx context.Context, prompt string) (string, error) {
-	return r.Generator.GenerateTitle(ctx, prompt)
+func (r *Runtime) GenerateTitle(ctx context.Context, systemInstruction, userPrompt string) (string, error) {
+	return r.Generator.GenerateTitle(ctx, systemInstruction, userPrompt)
 }

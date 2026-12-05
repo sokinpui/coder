@@ -10,24 +10,28 @@ import (
 	"strings"
 )
 
-func (g *Generator) GenerateTitle(ctx context.Context, prompt string) (string, error) {
+func (g *Generator) GenerateTitle(ctx context.Context, systemInstruction, userPrompt string) (string, error) {
+	wrappedPrompt := fmt.Sprintf("<user_prompt>\n%s\n</user_prompt>", userPrompt)
 	if strings.EqualFold(g.Protocol, "responses") {
-		return g.generateResponsesTitle(ctx, prompt)
+		return g.generateResponsesTitle(ctx, systemInstruction, wrappedPrompt)
 	}
-	return g.generateChatTitle(ctx, prompt)
+	return g.generateChatTitle(ctx, systemInstruction, wrappedPrompt)
 }
 
-func (g *Generator) generateChatTitle(ctx context.Context, prompt string) (string, error) {
+func (g *Generator) generateChatTitle(ctx context.Context, systemInstruction, input string) (string, error) {
 	titleModel := g.TitleModel
 	if titleModel == "" {
 		titleModel = g.Config.ModelCode
 	}
+	var messages []openAIMessage
+	if systemInstruction != "" {
+		messages = append(messages, openAIMessage{Role: "system", Content: systemInstruction})
+	}
+	messages = append(messages, openAIMessage{Role: "user", Content: input})
 	body := map[string]any{
-		"model":  titleModel,
-		"stream": false,
-		"messages": []openAIMessage{
-			{Role: "user", Content: prompt},
-		},
+		"model":       titleModel,
+		"stream":      false,
+		"messages":    messages,
 		"temperature": 1.0,
 		"max_tokens":  256,
 	}
@@ -69,7 +73,7 @@ func (g *Generator) generateChatTitle(ctx context.Context, prompt string) (strin
 	return strings.TrimSpace(str), nil
 }
 
-func (g *Generator) generateResponsesTitle(ctx context.Context, prompt string) (string, error) {
+func (g *Generator) generateResponsesTitle(ctx context.Context, systemInstruction, input string) (string, error) {
 	titleModel := g.TitleModel
 	if titleModel == "" {
 		titleModel = g.Config.ModelCode
@@ -78,10 +82,12 @@ func (g *Generator) generateResponsesTitle(ctx context.Context, prompt string) (
 		"model":             titleModel,
 		"stream":            false,
 		"store":             false,
-		"instructions":      "You are an expert in summarizing conversations. Create a short, concise title (5-10 words) for the prompt. Do not add quotes or prefixes like 'Title:'.",
-		"input":             prompt,
+		"input":             input,
 		"max_output_tokens": 256,
 		"temperature":       1.0,
+	}
+	if systemInstruction != "" {
+		body["instructions"] = systemInstruction
 	}
 
 	jsonBody, _ := json.Marshal(body)

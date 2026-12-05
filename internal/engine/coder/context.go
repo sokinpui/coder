@@ -5,7 +5,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/sokinpui/coder/internal/engine"
 	coderprompt "github.com/sokinpui/coder/internal/engine/coder/prompt"
 	"github.com/sokinpui/coder/internal/engine/source"
 	"github.com/sokinpui/coder/internal/project"
@@ -73,46 +72,24 @@ func (s *Session) LoadContext() error {
 
 func (s *Session) BuildPrompt(messages []types.Message) []types.Message {
 	s.mu.RLock()
-	mode := s.mode
 	instruction := s.instruction
 	projectSourceFiles := append([]string(nil), s.projectSourceFiles...)
 	s.mu.RUnlock()
-	return buildPromptFrom(mode, instruction, projectSourceFiles, messages)
+	return buildPromptFrom(instruction, projectSourceFiles, messages)
 }
 
-func buildPromptFrom(mode, instruction string, projectSourceFiles []string, messages []types.Message) []types.Message {
+func buildPromptFrom(instruction string, projectSourceFiles []string, messages []types.Message) []types.Message {
 	var result []types.Message
 
-	switch mode {
-	case engine.ModeCoder:
-		instr := instruction
-		if instr == "" {
-			instr = coderprompt.Instructions
-		}
-		result = append(result, types.Message{Type: types.InstructionMessage, Content: instr})
-		if dirInfo := project.DirInfo(); dirInfo != "" {
-			result = append(result, types.Message{Type: types.DirectoryMessage, Content: dirInfo})
-		}
-		if len(projectSourceFiles) > 0 {
-			result = append(result, types.Message{Type: types.SourceCodeMessage, Content: coderprompt.ProjectSourceCodeHeader})
-			for _, fileContent := range projectSourceFiles {
-				result = append(result, types.Message{Type: types.SourceCodeMessage, Content: fileContent})
-			}
-		}
-	case engine.ModeChat:
-		instr := instruction
-		if instr == "" {
-			instr = coderprompt.ChatInstructions
-		}
-		result = append(result, types.Message{Type: types.InstructionMessage, Content: instr})
-		if len(projectSourceFiles) > 0 {
-			result = append(result, types.Message{Type: types.SourceCodeMessage, Content: coderprompt.ProjectSourceCodeHeader})
-			for _, fileContent := range projectSourceFiles {
-				result = append(result, types.Message{Type: types.SourceCodeMessage, Content: fileContent})
-			}
-		}
-	default:
+	instr := instruction
+	if instr == "" {
+		instr = coderprompt.Instructions
 	}
+	result = append(result, types.Message{Type: types.InstructionMessage, Content: instr})
+	if dirInfo := project.DirInfo(); dirInfo != "" {
+		result = append(result, types.Message{Type: types.DirectoryMessage, Content: dirInfo})
+	}
+	result = appendProjectSource(result, projectSourceFiles)
 
 	for _, msg := range messages {
 		if _, ok := msg.Type.ChatRole(); !ok {
@@ -122,4 +99,15 @@ func buildPromptFrom(mode, instruction string, projectSourceFiles []string, mess
 	}
 
 	return result
+}
+
+func appendProjectSource(result []types.Message, projectSourceFiles []string) []types.Message {
+	if len(projectSourceFiles) == 0 {
+		return result
+	}
+	result = append(result, types.Message{Type: types.SourceCodeMessage, Content: coderprompt.ProjectSourceCodeHeader})
+	for _, fileContent := range projectSourceFiles {
+		result = append(result, types.Message{Type: types.SourceCodeMessage, Content: fileContent})
+	}
+	return append(result, types.Message{Type: types.SourceCodeMessage, Content: coderprompt.ProjectSourceCodeFooter})
 }

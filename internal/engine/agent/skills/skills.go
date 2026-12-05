@@ -57,7 +57,7 @@ func Discover() []Skill {
 }
 
 func AppendSkillsPrompt(base string) string {
-	if strings.Contains(base, "# Available Skills") {
+	if strings.Contains(base, "<available_skills>") {
 		return base
 	}
 
@@ -73,11 +73,10 @@ func AppendSkillsPrompt(base string) string {
 
 	var sb strings.Builder
 	sb.WriteString(base)
-	sb.WriteString("\n\n# Available Skills\n\n")
+	sb.WriteString("\n\n<available_skills>\n")
 	sb.WriteString("When a task matches a skill's description, use the `read` tool to read the skill file at the given path before proceeding.\n\n")
-	sb.WriteString("```yaml\n")
 	sb.Write(yamlData)
-	sb.WriteString("```")
+	sb.WriteString("</available_skills>")
 
 	return sb.String()
 }

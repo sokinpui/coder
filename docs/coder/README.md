@@ -11,7 +11,6 @@ coder [files...]          # Launch interactive TUI with specified files in conte
 coder -c                  # Launch interactive TUI in chat mode (no files)
 coder -a [prompt]         # Launch interactive TUI in autonomous agent mode
 coder -p "prompt" [files] # Start session with an initial prompt
-coder -e -p "prompt"      # Single-shot execution output directly to stdout
 coder --config            # Open local (.coder/config.yaml) or global config in $EDITOR
 coder --config -g         # Open global config (~/.config/coder/config.yaml)
 ```

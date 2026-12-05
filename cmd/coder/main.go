@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
@@ -15,7 +14,6 @@ import (
 	"github.com/sokinpui/coder/internal/engine/factory"
 	"github.com/sokinpui/coder/internal/project"
 	"github.com/sokinpui/coder/internal/templates"
-	"github.com/sokinpui/coder/internal/types"
 	"github.com/sokinpui/coder/internal/ui"
 	"github.com/sokinpui/coder/pkg/version"
 
@@ -27,12 +25,10 @@ var (
 	customInstruction string
 	runModel          string
 	runProtocol       string
-	chatMode          bool
 	agentMode         bool
 	coderMode         bool
 	configFlag        bool
 	globalConfig      bool
-	execMode          bool
 	completionShell   string
 )
 
@@ -44,8 +40,6 @@ func main() {
 		Version: version.Get(),
 		Example: `  coder main.go
   coder -p "refactor this" main.go
-  coder -e -p "explain this file" main.go
-  coder --chat
   coder --agent "Fix the failing test in pkg/itf"
   coder -a -m gpt-4o
   coder --config -g`,
@@ -58,14 +52,12 @@ func main() {
 		},
 	}
 
-	rootCmd.Flags().StringVarP(&initialPrompt, "prompt", "p", "", "Prompt to start session with or execute in non-interactive mode")
+	rootCmd.Flags().StringVarP(&initialPrompt, "prompt", "p", "", "Prompt to start session with")
 	rootCmd.Flags().StringVarP(&customInstruction, "instruction", "i", "", "Custom system instruction to replace the default one")
 	rootCmd.Flags().StringVarP(&runModel, "model", "m", "", "Model to use for generation")
 	rootCmd.Flags().StringVarP(&runProtocol, "protocol", "P", "chat", "Protocol to use: chat or responses")
-	rootCmd.Flags().BoolVarP(&chatMode, "chat", "c", false, "Start Coder in chat mode (no project context)")
 	rootCmd.Flags().BoolVarP(&agentMode, "agent", "a", false, "Start Coder in agent mode (autonomous AI tool-calling agent)")
 	rootCmd.Flags().BoolVar(&coderMode, "coder", false, "Start Coder in coder mode (default)")
-	rootCmd.Flags().BoolVarP(&execMode, "exec", "e", false, "Execute a single AI request non-interactively and output to stdout")
 	rootCmd.Flags().BoolVar(&configFlag, "config", false, "Edit configuration file")
 	rootCmd.Flags().BoolVarP(&globalConfig, "global", "g", false, "Use with --config to edit global configuration")
 	rootCmd.Flags().StringVar(&completionShell, "completion", "", "Generate autocompletion script (bash, zsh, fish, powershell)")
@@ -99,12 +91,10 @@ func runCLI(cmd *cobra.Command, args []string) {
 	mode := engine.ModeCoder
 	if agentMode {
 		mode = engine.ModeAgent
-	} else if chatMode {
-		mode = engine.ModeChat
 	}
 
 	prompt := initialPrompt
-	if mode == engine.ModeAgent || mode == engine.ModeChat {
+	if mode == engine.ModeAgent {
 		if len(args) > 0 {
 			posPrompt := strings.Join(args, " ")
 			if prompt != "" {
@@ -113,11 +103,6 @@ func runCLI(cmd *cobra.Command, args []string) {
 				prompt = posPrompt
 			}
 		}
-	}
-
-	if execMode {
-		runSingleShot(cmd, mode, prompt, args)
-		return
 	}
 
 	var files []string
@@ -200,67 +185,6 @@ func ensureConfigFile(path string) error {
 	}
 
 	return os.WriteFile(path, content, 0644)
-}
-
-func runSingleShot(cmd *cobra.Command, mode string, prompt string, args []string) {
-	if prompt == "" {
-		fmt.Fprintln(os.Stderr, "Error: -p/--prompt or positional prompt is required for exec mode")
-		os.Exit(1)
-	}
-
-	var files []string
-	if mode == engine.ModeCoder {
-		files = collectFiles(args)
-	}
-
-	cfg, err := config.Load()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
-		os.Exit(1)
-	}
-
-	if cmd.Flags().Changed("protocol") && runProtocol != "" {
-		cfg.Server.Protocol = runProtocol
-	}
-	if runModel != "" {
-		cfg.Coder.ModelCode = runModel
-		cfg.Agent.ModelCode = runModel
-	}
-
-	sess, err := factory.NewSession(cfg, mode, customInstruction, files)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error creating session: %v\n", err)
-		os.Exit(1)
-	}
-	if ctxCtrl, ok := sess.(engine.ContextController); ok {
-		if err := ctxCtrl.LoadContext(); err != nil {
-			fmt.Fprintf(os.Stderr, "Error loading source: %v\n", err)
-			os.Exit(1)
-		}
-	}
-
-	eventChan, err := sess.Submit(context.Background(), prompt)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error submitting request: %v\n", err)
-		os.Exit(1)
-	}
-
-	hasError := false
-	for ev := range eventChan {
-		if ev.Kind == types.EventError {
-			fmt.Fprintf(os.Stderr, "\nError: %v\n", ev.Error)
-			hasError = true
-			continue
-		}
-		if ev.Kind == types.EventChunk && ev.Content != "" {
-			fmt.Print(ev.Content)
-		}
-	}
-
-	fmt.Println()
-	if hasError {
-		os.Exit(1)
-	}
 }
 
 func runEditor(path string) {

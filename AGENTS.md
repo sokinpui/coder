@@ -1,6 +1,7 @@
 # AGENTS.md - Operational Context for Coding Agents
 
 ## Overview & Stack
+
 - **Project**: Coder (`github.com/sokinpui/coder`)
 - **Description**: Terminal-centric AI development suite featuring a one-step diff editor (Coder mode), an autonomous coding agent (Agent mode), and standalone utilities (`itf`, `sf`, `pcat`, `pti`).
 - **Language/Runtime**: Go 1.26
@@ -11,11 +12,13 @@
 ## Essential Commands
 
 ### Setup & Dependencies
+
 ```bash
 go mod download
 ```
 
 ### Build
+
 ```bash
 # Build all packages/binaries
 go build ./...
@@ -25,6 +28,7 @@ go build ./...
 ```
 
 ### Testing
+
 ```bash
 # Run tests for a specific package (e.g., sf)
 go test ./pkg/sf
@@ -34,6 +38,7 @@ go test ./internal/...
 ```
 
 ### Quality & Linting
+
 ```bash
 go vet ./...
 ```
@@ -41,8 +46,9 @@ go vet ./...
 ---
 
 ## Architecture & Directory Layout
+
 - `cmd/`: Main entrypoints for binaries:
-  - `coder`: Main CLI application (Coder, Agent, and Chat modes).
+  - `coder`: Main CLI application (Coder and Agent modes).
   - `itf`, `sf`, `pcat`, `pti`: Standalone CLI utilities.
 - `internal/`: Core application logic (private):
   - `engine/`: AI execution engines, prompt builders, agent tool definitions, generation handlers, context compactors.
@@ -60,6 +66,7 @@ go vet ./...
 ---
 
 ## Code Style & Conventions
+
 - **Go Idioms**: Follow standard Go formatting (`gofmt`), explicit error handling (`if err != nil`), and meaningful naming.
 - **CLI & Config**: Use `spf13/cobra` for command routing and `spf13/viper` for configurations.
 - **UI Components**: Follow Bubble Tea patterns (`Model`, `Init`, `Update`, `View`) for interactive terminal interfaces.
@@ -68,6 +75,7 @@ go vet ./...
 ---
 
 ## Agent Rules & Guardrails
+
 - **Read-Before-Edit**: Always inspect files using `read` or file search tools before performing any text replacement or patch application (`write` or `itf`).
 - **Protected Files**: Do not modify generated build artifacts or sensitive credentials/keys.
 - **Testing**: Run relevant package tests (`go test`) after making code modifications to ensure no regressions.

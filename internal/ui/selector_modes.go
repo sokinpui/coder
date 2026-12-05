@@ -209,7 +209,6 @@ func (m Model) openModeSelector() (Model, tea.Cmd) {
 	}{
 		{id: engine.ModeAgent, name: "[agent]", desc: "Autonomous agent with tools"},
 		{id: engine.ModeCoder, name: "[coder]", desc: "Code editor with context"},
-		{id: engine.ModeChat, name: "[chat] ", desc: "General chat without context"},
 	}
 
 	var items []SelectorItem

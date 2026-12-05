@@ -33,7 +33,6 @@ func (s *Session) Capabilities() engine.Capability {
 
 func (s *Session) TokenCount() int {
 	s.mu.RLock()
-	mode := s.mode
 	instruction := s.instruction
 	contextFiles := append([]string(nil), s.contextFiles...)
 	projectSourceFiles := append([]string(nil), s.projectSourceFiles...)
@@ -44,7 +43,7 @@ func (s *Session) TokenCount() int {
 	if len(projectSourceFiles) == 0 && len(contextFiles) > 0 {
 		projectSourceFiles, _ = source.LoadProjectSourceFiles(contextFiles)
 	}
-	return token.CountTokens(buildPromptFrom(mode, instruction, projectSourceFiles, messages))
+	return token.CountTokens(buildPromptFrom(instruction, projectSourceFiles, messages))
 }
 
 func (s *Session) Cancel() {

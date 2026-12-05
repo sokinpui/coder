@@ -511,12 +511,8 @@ func parseDBTimestamp(v any) time.Time {
 }
 
 func normalizeMode(mode string) string {
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "chat":
-		return "chat"
-	case "agent":
+	if strings.ToLower(strings.TrimSpace(mode)) == "agent" {
 		return "agent"
-	default:
-		return "coder"
 	}
+	return "coder"
 }
