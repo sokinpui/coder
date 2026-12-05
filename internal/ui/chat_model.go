@@ -21,6 +21,23 @@ type LineMeta struct {
 	IsDecoration    bool
 }
 
+type MessageLineSpan struct {
+	MsgIndex int
+	StartRow int
+	EndRow   int
+}
+
+type CachedMsgMetas struct {
+	Metas   []LineMeta
+	HasWrap bool
+}
+
+type MediaLineSpan struct {
+	CacheKey string
+	StartRow int
+	EndRow   int
+}
+
 type ToolCacheKey struct {
 	ID    string
 	Mode  ToolViewMode
@@ -57,7 +74,9 @@ type ChatModel struct {
 	AutoSubmitPending        bool
 	IsPastingImage           bool
 	RenderedLines            []string
-	LineMetas                []LineMeta
+	MessageSpans             []MessageLineSpan
+	MsgLineMetas             map[int]CachedMsgMetas
+	MediaSpans               []MediaLineSpan
 	ThinkingLineCount        int
 	Selection                TextSelection
 	AutoScroll               bool

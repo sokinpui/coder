@@ -88,7 +88,7 @@ func (m Model) handleWheelScroll(lines int) (tea.Model, tea.Cmd) {
 		m.Chat.AutoScroll = false
 		m.Chat.Viewport.LineUp(-lines)
 		if m.Chat.Selection.Active {
-			m.Chat.Viewport.SetContent(m.applySelectionToLines(m.Chat.RenderedLines))
+			(&m).ensureVisibleSelectionMetas()
 		}
 		return m, m.renderUncachedVisibleMediaCmd()
 	}
@@ -102,7 +102,7 @@ func (m Model) handleWheelScroll(lines int) (tea.Model, tea.Cmd) {
 		m.Chat.AutoScroll = true
 	}
 	if m.Chat.Selection.Active {
-		m.Chat.Viewport.SetContent(m.applySelectionToLines(m.Chat.RenderedLines))
+		(&m).ensureVisibleSelectionMetas()
 	}
 	return m, m.renderUncachedVisibleMediaCmd()
 }
@@ -169,8 +169,6 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			}
 			m.Chat.Selection.Active = false
 			m.Chat.Selection.Dragging = false
-			m.Chat.LineMetas = nil
-			m.Chat.Viewport.SetContent(m.renderConversation())
 			return m, textarea.Blink
 		}
 
@@ -183,8 +181,7 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			Start:    SelectionPoint{Row: absRow, Col: col},
 			End:      SelectionPoint{Row: absRow, Col: col},
 		}
-		(&m).ensureLineMetas()
-		m.Chat.Viewport.SetContent(m.applySelectionToLines(m.Chat.RenderedLines))
+		(&m).ensureLineMetasForRange(absRow, absRow, false)
 		return m, nil
 
 	case tea.MouseActionMotion:
@@ -192,6 +189,7 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
+		prevYOffset := m.Chat.Viewport.YOffset
 		if msg.Y <= 0 {
 			m.Chat.Viewport.LineUp(1)
 		} else if msg.Y >= m.Chat.Viewport.Height-1 {
@@ -202,8 +200,12 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		absRow := m.Chat.Viewport.YOffset + clampedY
 		col := max(0, msg.X)
 
+		if absRow == m.Chat.Selection.End.Row && col == m.Chat.Selection.End.Col && m.Chat.Viewport.YOffset == prevYOffset {
+			return m, nil
+		}
+
 		m.Chat.Selection.End = SelectionPoint{Row: absRow, Col: col}
-		m.Chat.Viewport.SetContent(m.applySelectionToLines(m.Chat.RenderedLines))
+		(&m).ensureVisibleSelectionMetas()
 		return m, nil
 
 	case tea.MouseActionRelease:
@@ -219,11 +221,11 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		m.Chat.Selection.Dragging = false
 		if m.Chat.Selection.IsEmpty() {
 			m.Chat.Selection.Active = false
-			m.Chat.LineMetas = nil
-			m.Chat.Viewport.SetContent(m.renderConversation())
 			return m, nil
 		}
 
+		startSel, endSel := m.Chat.Selection.Normalize()
+		(&m).ensureLineMetasForRange(startSel.Row, endSel.Row, true)
 		newModel, copyCmd := m.copySelectedText()
 		return newModel, copyCmd
 	}
@@ -231,60 +233,66 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) applySelectionToLines(lines []string) string {
-	if !m.Chat.Selection.Active || m.Chat.Selection.IsEmpty() || len(lines) == 0 {
-		return strings.Join(lines, "\n")
+func (m Model) renderSelectionViewportView() string {
+	vpHeight := m.Chat.Viewport.Height
+	if vpHeight <= 0 {
+		return ""
 	}
+	lines := m.Chat.RenderedLines
+	total := len(lines)
+	startRow := clamp(m.Chat.Viewport.YOffset, 0, total)
+	endRow := min(total, startRow+vpHeight)
 
-	start, end := m.Chat.Selection.Normalize()
-	if start.Row >= len(lines) {
-		return strings.Join(lines, "\n")
-	}
-
-	out := make([]string, len(lines))
-	copy(out, lines)
-
-	firstRow := max(0, start.Row)
-	lastRow := min(len(lines)-1, end.Row)
-
-	for r := firstRow; r <= lastRow; r++ {
-		lines[r] = strings.TrimRight(lines[r], "\r")
-		line := lines[r]
-		lineWidth := ansi.StringWidth(line)
-		if lineWidth == 0 {
+	startSel, endSel := m.Chat.Selection.Normalize()
+	var b strings.Builder
+	for i := range vpHeight {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		r := startRow + i
+		if r >= endRow {
 			continue
 		}
+		line := strings.TrimRight(lines[r], "\r")
+		if r >= startSel.Row && r <= endSel.Row {
+			line = m.highlightVisibleRow(r, line, startSel, endSel)
+		}
+		b.WriteString(line)
+	}
+	return b.String()
+}
 
-		var meta LineMeta
-		if r < len(m.Chat.LineMetas) {
-			meta = m.Chat.LineMetas[r]
-		}
-		if meta.IsDecoration {
-			continue
-		}
-
-		sc := meta.ContentColStart
-		ec := meta.ContentColEnd
-		if ec <= 0 {
-			plain := ansi.Strip(line)
-			ec = ansi.StringWidth(strings.TrimRight(plain, " \r\n"))
-		}
-
-		if r == start.Row {
-			sc = max(sc, start.Col)
-		}
-		if r == end.Row {
-			ec = min(ec, end.Col)
-		}
-
-		if sc >= ec {
-			continue
-		}
-
-		out[r] = highlightLineRange(line, sc, ec, lineWidth)
+func (m Model) highlightVisibleRow(r int, line string, start, end SelectionPoint) string {
+	if line == "" {
+		return line
+	}
+	meta, ok := m.getLineMetaForRow(r)
+	if ok && meta.IsDecoration {
+		return line
 	}
 
-	return strings.Join(out, "\n")
+	sc := meta.ContentColStart
+	ec := meta.ContentColEnd
+	if !ok || ec <= 0 {
+		plain := ansi.Strip(line)
+		ec = ansi.StringWidth(strings.TrimRight(plain, " \r\n"))
+	}
+
+	if r == start.Row {
+		sc = max(sc, start.Col)
+	}
+	if r == end.Row {
+		ec = min(ec, end.Col)
+	}
+	if sc >= ec {
+		return line
+	}
+
+	lineWidth := ansi.StringWidth(line)
+	if lineWidth == 0 {
+		return line
+	}
+	return highlightLineRange(line, sc, ec, lineWidth)
 }
 
 func highlightLineRange(line string, sc, ec, lineWidth int) string {
@@ -332,11 +340,8 @@ func (m Model) extractSelectedText() string {
 			continue
 		}
 
-		var meta LineMeta
-		if r < len(m.Chat.LineMetas) {
-			meta = m.Chat.LineMetas[r]
-		}
-		if meta.IsDecoration {
+		meta, ok := m.getLineMetaForRow(r)
+		if ok && meta.IsDecoration {
 			continue
 		}
 
@@ -400,7 +405,6 @@ func (m Model) copySelectedText() (Model, tea.Cmd) {
 	text := m.extractSelectedText()
 	if strings.TrimSpace(text) == "" {
 		m.Chat.Selection.Active = false
-		m.Chat.Viewport.SetContent(m.renderConversation())
 		return m, nil
 	}
 

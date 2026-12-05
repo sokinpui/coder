@@ -926,16 +926,15 @@ func (m Model) shouldHibernateForeground() bool {
 }
 
 func (m Model) hibernateForegroundSession() Model {
-	if m.Chat.Selection.Active && len(m.Chat.RenderedLines) > 0 {
-		m.Chat.Viewport.SetContent(strings.Join(m.Chat.RenderedLines, "\n"))
-	}
 	m.Session.Hibernate()
 	m.IsHibernated = true
 	m.ClearCache()
 	ClearKittyImageCache()
 	releaseGlobalCaches()
 	m.Chat.RenderedLines = nil
-	m.Chat.LineMetas = nil
+	m.Chat.MessageSpans = nil
+	m.Chat.MsgLineMetas = nil
+	m.Chat.MediaSpans = nil
 	m.Chat.MessageLineOffsets = nil
 	m.Chat.Selection = TextSelection{}
 	return m

@@ -25,12 +25,15 @@ func CleanSGRLeakedText(s string) string {
 const wheelThrottleInterval = 42 * time.Millisecond
 
 type sgrSequenceFilter struct {
-	mu         sync.Mutex
-	pending    string
-	sender     func(tea.Msg)
-	accumDelta int
-	lastFlush  time.Time
-	flushTimer *time.Timer
+	mu            sync.Mutex
+	pending       string
+	sender        func(tea.Msg)
+	accumDelta    int
+	lastFlush     time.Time
+	flushTimer    *time.Timer
+	hasLastMotion bool
+	lastMotionX   int
+	lastMotionY   int
 }
 
 func newSGRSequenceFilter() *sgrSequenceFilter {
@@ -115,10 +118,20 @@ func (filter *sgrSequenceFilter) handleMouse(tm tea.Model, mouseMsg tea.MouseMsg
 	if mouseMsg.Action == tea.MouseActionMotion {
 		main := extractMainModel(tm)
 		if main == nil || !main.Chat.Selection.Dragging {
+			filter.resetMotion()
 			return nil
 		}
+		vpHeight := main.Chat.Viewport.Height
+		atTopEdge := mouseMsg.Y <= 0 && main.Chat.Viewport.YOffset > 0
+		atBottomEdge := mouseMsg.Y >= vpHeight-1 && !main.Chat.Viewport.AtBottom()
+		if !atTopEdge && !atBottomEdge && filter.isDuplicateMotion(mouseMsg.X, mouseMsg.Y) {
+			return nil
+		}
+		filter.recordMotion(mouseMsg.X, mouseMsg.Y)
 		return mouseMsg
 	}
+
+	filter.resetMotion()
 
 	if mouseMsg.Button != tea.MouseButtonWheelUp && mouseMsg.Button != tea.MouseButtonWheelDown {
 		filter.flushPending()
@@ -270,6 +283,26 @@ func (filter *sgrSequenceFilter) clearTimerLocked() {
 		filter.flushTimer.Stop()
 		filter.flushTimer = nil
 	}
+}
+
+func (filter *sgrSequenceFilter) isDuplicateMotion(x, y int) bool {
+	filter.mu.Lock()
+	defer filter.mu.Unlock()
+	return filter.hasLastMotion && filter.lastMotionX == x && filter.lastMotionY == y
+}
+
+func (filter *sgrSequenceFilter) recordMotion(x, y int) {
+	filter.mu.Lock()
+	defer filter.mu.Unlock()
+	filter.hasLastMotion = true
+	filter.lastMotionX = x
+	filter.lastMotionY = y
+}
+
+func (filter *sgrSequenceFilter) resetMotion() {
+	filter.mu.Lock()
+	defer filter.mu.Unlock()
+	filter.hasLastMotion = false
 }
 
 func extractMainModel(tm tea.Model) *Model {

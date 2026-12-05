@@ -12,7 +12,11 @@ func (m Model) View() string {
 	m.ensureVisibleKittyImages()
 
 	var b strings.Builder
-	b.WriteString(m.Chat.Viewport.View())
+	if m.Chat.Selection.Active && !m.Chat.Selection.IsEmpty() {
+		b.WriteString(m.renderSelectionViewportView())
+	} else {
+		b.WriteString(m.Chat.Viewport.View())
+	}
 	b.WriteString("\n")
 	b.WriteString(m.inputView())
 	b.WriteString("\n")

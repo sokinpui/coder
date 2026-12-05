@@ -94,6 +94,7 @@ func NewModel(sess engine.EngineSession, initialInput string) (Model, error) {
 func (m *Model) ClearCache() {
 	m.Chat.RenderCache = make(map[int]markdown.CachedRender)
 	m.Chat.ToolRenderCache = make(map[ToolCacheKey]string)
+	m.Chat.MsgLineMetas = nil
 }
 
 func (m *Model) PruneCacheAfter(idx int) {

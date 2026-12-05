@@ -1,9 +1,9 @@
 package ui
 
 import (
+	"sort"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sokinpui/coder/internal/types"
 	"github.com/sokinpui/coder/internal/ui/markdown"
@@ -150,7 +150,7 @@ type boxRunItem struct {
 	plain string
 }
 
-func processBoxMiddleLines(items []boxRunItem, metas []LineMeta, msgIdx int) {
+func processBoxMiddleLines(items []boxRunItem, metas []LineMeta, msgIdx int, needWrap bool) {
 	if len(items) == 0 {
 		return
 	}
@@ -171,7 +171,10 @@ func processBoxMiddleLines(items []boxRunItem, metas []LineMeta, msgIdx int) {
 	}
 	for _, it := range items {
 		sc := it.sc + minIndent
-		rawText := ansi.Cut(it.plain, sc, it.ec)
+		var rawText string
+		if needWrap {
+			rawText = ansi.Cut(it.plain, sc, it.ec)
+		}
 		metas[it.index] = LineMeta{
 			MsgIndex:        msgIdx,
 			ContentColStart: sc,
@@ -182,7 +185,7 @@ func processBoxMiddleLines(items []boxRunItem, metas []LineMeta, msgIdx int) {
 	}
 }
 
-func buildLineMetasForMessage(msg types.Message, msgIdx int, renderedLines []string, viewportWidth int, isMarkdownRendered bool) []LineMeta {
+func buildLineMetasForMessage(msg types.Message, msgIdx int, renderedLines []string, viewportWidth int, isMarkdownRendered bool, needWrap bool) []LineMeta {
 	if len(renderedLines) == 0 {
 		return nil
 	}
@@ -199,7 +202,7 @@ func buildLineMetasForMessage(msg types.Message, msgIdx int, renderedLines []str
 		for i, line := range renderedLines {
 			plain := ansi.Strip(line)
 			if i == 0 || i == len(renderedLines)-1 || isBoxTopBorder(plain) || isBoxBottomBorder(plain) {
-				processBoxMiddleLines(boxRun, metas, msgIdx)
+				processBoxMiddleLines(boxRun, metas, msgIdx, needWrap)
 				boxRun = nil
 				metas[i] = LineMeta{
 					MsgIndex:     msgIdx,
@@ -211,11 +214,14 @@ func buildLineMetasForMessage(msg types.Message, msgIdx int, renderedLines []str
 				boxRun = append(boxRun, boxRunItem{index: i, sc: sc, ec: ec, plain: plain})
 				continue
 			}
-			processBoxMiddleLines(boxRun, metas, msgIdx)
+			processBoxMiddleLines(boxRun, metas, msgIdx, needWrap)
 			boxRun = nil
 			contentTrimmed := strings.TrimRight(strings.TrimSuffix(plain, "│"), " ")
 			contentEnd := max(colStart, ansi.StringWidth(contentTrimmed))
-			rawText := ansi.Cut(plain, colStart, contentEnd)
+			var rawText string
+			if needWrap {
+				rawText = ansi.Cut(plain, colStart, contentEnd)
+			}
 
 			metas[i] = LineMeta{
 				MsgIndex:        msgIdx,
@@ -225,18 +231,20 @@ func buildLineMetasForMessage(msg types.Message, msgIdx int, renderedLines []str
 				IsContinuation:  false,
 			}
 		}
-		processBoxMiddleLines(boxRun, metas, msgIdx)
+		processBoxMiddleLines(boxRun, metas, msgIdx, needWrap)
 
-		switch msg.Type {
-		case types.ImageMessage, types.PDFMessage:
-		case types.ShellCmdMessage:
-			annotateWrappedLinesFromSource(metas, "Shell: "+msg.Content)
-		case types.CompactedSummaryMessage:
-			cardWidth := max(30, viewportWidth-4)
-			contentWidth := max(20, cardWidth-PreviewBoxStyle.GetHorizontalFrameSize())
-			annotateMarkdownWrappedLines(metas, renderedLines, msg.Content, contentWidth, true)
-		default:
-			annotateWrappedLinesFromSource(metas, msg.Content)
+		if needWrap {
+			switch msg.Type {
+			case types.ImageMessage, types.PDFMessage:
+			case types.ShellCmdMessage:
+				annotateWrappedLinesFromSource(metas, "Shell: "+msg.Content)
+			case types.CompactedSummaryMessage:
+				cardWidth := max(30, viewportWidth-4)
+				contentWidth := max(20, cardWidth-PreviewBoxStyle.GetHorizontalFrameSize())
+				annotateMarkdownWrappedLines(metas, renderedLines, msg.Content, contentWidth, true)
+			default:
+				annotateWrappedLinesFromSource(metas, msg.Content)
+			}
 		}
 
 	case types.CommandResultMessage, types.ShellCmdResultMessage, types.ContextCmdResultMessage,
@@ -246,7 +254,10 @@ func buildLineMetasForMessage(msg types.Message, msgIdx int, renderedLines []str
 			plain := ansi.Strip(line)
 			contentTrimmed := strings.TrimRight(plain, " ")
 			contentEnd := max(colStart, ansi.StringWidth(contentTrimmed))
-			rawText := ansi.Cut(plain, colStart, contentEnd)
+			var rawText string
+			if needWrap {
+				rawText = ansi.Cut(plain, colStart, contentEnd)
+			}
 			metas[i] = LineMeta{
 				MsgIndex:        msgIdx,
 				ContentColStart: colStart,
@@ -255,14 +266,16 @@ func buildLineMetasForMessage(msg types.Message, msgIdx int, renderedLines []str
 				IsContinuation:  false,
 			}
 		}
-		annotateWrappedLinesFromSource(metas, msg.Content)
+		if needWrap {
+			annotateWrappedLinesFromSource(metas, msg.Content)
+		}
 
 	default:
 		var boxRun []boxRunItem
 		for i, line := range renderedLines {
 			plain := ansi.Strip(line)
 			if isBoxTopBorder(plain) || isBoxBottomBorder(plain) {
-				processBoxMiddleLines(boxRun, metas, msgIdx)
+				processBoxMiddleLines(boxRun, metas, msgIdx, needWrap)
 				boxRun = nil
 				metas[i] = LineMeta{
 					MsgIndex:     msgIdx,
@@ -274,7 +287,7 @@ func buildLineMetasForMessage(msg types.Message, msgIdx int, renderedLines []str
 				boxRun = append(boxRun, boxRunItem{index: i, sc: sc, ec: ec, plain: plain})
 				continue
 			}
-			processBoxMiddleLines(boxRun, metas, msgIdx)
+			processBoxMiddleLines(boxRun, metas, msgIdx, needWrap)
 			boxRun = nil
 			contentTrimmed := strings.TrimRight(plain, " \r\n")
 			if len(contentTrimmed) == 0 {
@@ -292,7 +305,10 @@ func buildLineMetasForMessage(msg types.Message, msgIdx int, renderedLines []str
 			colStart := min(leadingSpaces, 4)
 
 			contentEnd := ansi.StringWidth(contentTrimmed)
-			rawText := ansi.Cut(plain, colStart, contentEnd)
+			var rawText string
+			if needWrap {
+				rawText = ansi.Cut(plain, colStart, contentEnd)
+			}
 			metas[i] = LineMeta{
 				MsgIndex:        msgIdx,
 				ContentColStart: colStart,
@@ -301,14 +317,16 @@ func buildLineMetasForMessage(msg types.Message, msgIdx int, renderedLines []str
 				IsContinuation:  false,
 			}
 		}
-		processBoxMiddleLines(boxRun, metas, msgIdx)
+		processBoxMiddleLines(boxRun, metas, msgIdx, needWrap)
 
-		switch msg.Type {
-		case types.InitMessage, types.DirectoryMessage:
-			annotateWrappedLinesFromSource(metas, msg.Content)
-		case types.AIMessage:
-			if isMarkdownRendered {
-				annotateMarkdownWrappedLines(metas, renderedLines, msg.Content, viewportWidth, false)
+		if needWrap {
+			switch msg.Type {
+			case types.InitMessage, types.DirectoryMessage:
+				annotateWrappedLinesFromSource(metas, msg.Content)
+			case types.AIMessage:
+				if isMarkdownRendered {
+					annotateMarkdownWrappedLines(metas, renderedLines, msg.Content, viewportWidth, false)
+				}
 			}
 		}
 	}
@@ -726,14 +744,15 @@ func shouldJoinWithSpace(prevTrimmed, firstWord, rawContent string) bool {
 	return true
 }
 
-func (m Model) renderConversationWithOffsets(buildMetas bool) (string, map[int]int, []string, []LineMeta, int) {
+func (m Model) renderConversationWithOffsets() (string, map[int]int, []MessageLineSpan, []MediaLineSpan, []string, int) {
 	messages := m.Session.GetMessages()
 	viewportWidth := m.Chat.Viewport.Width
 
 	messageLineOffsets := make(map[int]int, len(messages))
+	var spans []MessageLineSpan
+	var mediaSpans []MediaLineSpan
 	currentLine := 0
 	var allLines []string
-	var allMetas []LineMeta
 
 	total := len(messages)
 	streamingTailStart := total
@@ -760,19 +779,24 @@ func (m Model) renderConversationWithOffsets(buildMetas bool) (string, map[int]i
 			}
 		}
 
-		if buildMetas {
-			isAIRendered := false
-			if msg.Type == types.AIMessage && msg.Content != "" {
-				if cache, ok := m.Chat.RenderCache[i]; ok && cache.Width == viewportWidth {
-					isAIRendered = true
-				}
+		endLine := currentLine + len(lines)
+		spans = append(spans, MessageLineSpan{
+			MsgIndex: i,
+			StartRow: currentLine,
+			EndRow:   endLine,
+		})
+		if msg.Type == types.ImageMessage || msg.Type == types.PDFMessage {
+			if key := mediaMessageCacheKey(msg); key != "" {
+				mediaSpans = append(mediaSpans, MediaLineSpan{
+					CacheKey: key,
+					StartRow: currentLine,
+					EndRow:   endLine,
+				})
 			}
-			metas := buildLineMetasForMessage(msg, i, lines, viewportWidth, isAIRendered)
-			allMetas = append(allMetas, metas...)
 		}
 
 		allLines = append(allLines, lines...)
-		currentLine += len(lines)
+		currentLine = endLine
 	}
 	thinkingLineCount := 0
 	if m.State == stateAsking || m.State == stateThinking {
@@ -780,58 +804,8 @@ func (m Model) renderConversationWithOffsets(buildMetas bool) (string, map[int]i
 		tLines := strings.Split(thinkingLine, "\n")
 		thinkingLineCount = len(tLines)
 		allLines = append(allLines, tLines...)
-		if buildMetas {
-			for _, tl := range tLines {
-				allMetas = append(allMetas, LineMeta{
-					MsgIndex:        -1,
-					ContentColStart: 0,
-					ContentColEnd:   lipgloss.Width(tl),
-					Text:            ansi.Strip(tl),
-					IsDecoration:    true,
-				})
-			}
-		}
 	}
-
-	if buildMetas && len(allMetas) < len(allLines) {
-		startIdx := len(allMetas)
-		var boxRun []boxRunItem
-		for i := len(allMetas); i < len(allLines); i++ {
-			plain := ansi.Strip(allLines[i])
-			if isBoxTopBorder(plain) || isBoxBottomBorder(plain) {
-				processBoxMiddleLines(boxRun, allMetas, -1)
-				boxRun = nil
-				allMetas = append(allMetas, LineMeta{
-					MsgIndex:     -1,
-					IsDecoration: true,
-				})
-				continue
-			}
-			if sc, ec, ok := parseBoxMiddleLine(plain); ok {
-				allMetas = append(allMetas, LineMeta{})
-				boxRun = append(boxRun, boxRunItem{index: i, sc: sc, ec: ec, plain: plain})
-				continue
-			}
-			processBoxMiddleLines(boxRun, allMetas, -1)
-			boxRun = nil
-			contentTrimmed := strings.TrimRight(plain, " \r\n")
-			colStart := 0
-			if len(contentTrimmed) > 0 {
-				leading := len(plain) - len(strings.TrimLeft(plain, " "))
-				colStart = min(leading, 4)
-			}
-			contentEnd := ansi.StringWidth(contentTrimmed)
-			allMetas = append(allMetas, LineMeta{
-				MsgIndex:        -1,
-				ContentColStart: colStart,
-				ContentColEnd:   contentEnd,
-				Text:            ansi.Cut(plain, colStart, contentEnd),
-			})
-		}
-		processBoxMiddleLines(boxRun, allMetas, -1)
-		_ = startIdx
-	}
-	return strings.Join(allLines, "\n"), messageLineOffsets, allLines, allMetas, thinkingLineCount
+	return strings.Join(allLines, "\n"), messageLineOffsets, spans, mediaSpans, allLines, thinkingLineCount
 }
 
 func (m Model) renderThinkingLine() string {
@@ -942,27 +916,114 @@ func GetToolNameForCallID(messages []types.Message, callID string) string {
 }
 
 func (m *Model) renderConversation() string {
-	buildMetas := m.Chat.Selection.Active
-	content, offsets, lines, metas, thinkingCount := m.renderConversationWithOffsets(buildMetas)
+	content, offsets, spans, mediaSpans, lines, thinkingCount := m.renderConversationWithOffsets()
 	m.Chat.MessageLineOffsets = offsets
+	m.Chat.MessageSpans = spans
+	m.Chat.MediaSpans = mediaSpans
 	m.Chat.RenderedLines = lines
-	m.Chat.LineMetas = metas
+	m.Chat.MsgLineMetas = nil
 	m.Chat.ThinkingLineCount = thinkingCount
-	if m.Chat.Selection.Active && !m.Chat.Selection.IsEmpty() {
-		return m.applySelectionToLines(lines)
-	}
+	m.ensureVisibleSelectionMetas()
 	return content
 }
 
-func (m *Model) ensureLineMetas() {
-	if len(m.Chat.LineMetas) == len(m.Chat.RenderedLines) && len(m.Chat.RenderedLines) > 0 {
+func findMessageSpanForRow(spans []MessageLineSpan, row int) (MessageLineSpan, bool) {
+	idx := sort.Search(len(spans), func(i int) bool {
+		return spans[i].EndRow > row
+	})
+	if idx < len(spans) && spans[idx].StartRow <= row && row < spans[idx].EndRow {
+		return spans[idx], true
+	}
+	return MessageLineSpan{}, false
+}
+
+func (m *Model) ensureVisibleSelectionMetas() {
+	if !m.Chat.Selection.Active || m.Chat.Selection.IsEmpty() {
 		return
 	}
-	_, offsets, lines, metas, thinkingCount := m.renderConversationWithOffsets(true)
-	m.Chat.MessageLineOffsets = offsets
-	m.Chat.RenderedLines = lines
-	m.Chat.LineMetas = metas
-	m.Chat.ThinkingLineCount = thinkingCount
+	visStart := max(0, m.Chat.Viewport.YOffset)
+	visEnd := min(len(m.Chat.RenderedLines)-1, visStart+max(0, m.Chat.Viewport.Height)-1)
+	startSel, endSel := m.Chat.Selection.Normalize()
+	rStart := max(visStart, startSel.Row)
+	rEnd := min(visEnd, endSel.Row)
+	if rStart <= rEnd {
+		m.ensureLineMetasForRange(rStart, rEnd, false)
+	}
+}
+
+func (m *Model) ensureLineMetasForRange(startRow, endRow int, needWrap bool) {
+	if len(m.Chat.RenderedLines) == 0 || len(m.Chat.MessageSpans) == 0 {
+		return
+	}
+	startRow = max(0, startRow)
+	endRow = min(len(m.Chat.RenderedLines)-1, endRow)
+	if startRow > endRow {
+		return
+	}
+
+	firstSpanIdx := sort.Search(len(m.Chat.MessageSpans), func(i int) bool {
+		return m.Chat.MessageSpans[i].EndRow > startRow
+	})
+	if firstSpanIdx >= len(m.Chat.MessageSpans) {
+		return
+	}
+
+	var messages []types.Message
+	viewportWidth := m.Chat.Viewport.Width
+
+	for i := firstSpanIdx; i < len(m.Chat.MessageSpans); i++ {
+		span := m.Chat.MessageSpans[i]
+		if span.StartRow > endRow {
+			break
+		}
+		if m.Chat.MsgLineMetas != nil {
+			if cached, ok := m.Chat.MsgLineMetas[span.MsgIndex]; ok && (!needWrap || cached.HasWrap) {
+				continue
+			}
+		}
+		if messages == nil && m.Session != nil {
+			messages = m.Session.GetMessages()
+		}
+		if span.MsgIndex < 0 || span.MsgIndex >= len(messages) {
+			continue
+		}
+		if m.Chat.MsgLineMetas == nil {
+			m.Chat.MsgLineMetas = make(map[int]CachedMsgMetas)
+		}
+		msg := messages[span.MsgIndex]
+		msgLines := m.Chat.RenderedLines[span.StartRow:span.EndRow]
+		isAIRendered := false
+		if msg.Type == types.AIMessage && msg.Content != "" {
+			if cache, ok := m.Chat.RenderCache[span.MsgIndex]; ok && cache.Width == viewportWidth {
+				isAIRendered = true
+			}
+		}
+		metas := buildLineMetasForMessage(msg, span.MsgIndex, msgLines, viewportWidth, isAIRendered, needWrap)
+		m.Chat.MsgLineMetas[span.MsgIndex] = CachedMsgMetas{
+			Metas:   metas,
+			HasWrap: needWrap,
+		}
+	}
+}
+
+func (m Model) getLineMetaForRow(row int) (LineMeta, bool) {
+	thinkingStart := len(m.Chat.RenderedLines) - m.Chat.ThinkingLineCount
+	if row >= thinkingStart {
+		return LineMeta{MsgIndex: -1, IsDecoration: true}, true
+	}
+	span, ok := findMessageSpanForRow(m.Chat.MessageSpans, row)
+	if !ok || m.Chat.MsgLineMetas == nil {
+		return LineMeta{}, false
+	}
+	cached, ok := m.Chat.MsgLineMetas[span.MsgIndex]
+	if !ok {
+		return LineMeta{}, false
+	}
+	localIdx := row - span.StartRow
+	if localIdx < 0 || localIdx >= len(cached.Metas) {
+		return LineMeta{}, false
+	}
+	return cached.Metas[localIdx], true
 }
 
 func (m *Model) updateThinkingSpinnerLine() bool {
@@ -991,33 +1052,18 @@ func mediaMessageCacheKey(msg types.Message) string {
 }
 
 func (m Model) ensureVisibleKittyImages() {
-	if !m.KittyImage || m.Session == nil || len(m.Chat.RenderedLines) == 0 {
+	if !m.KittyImage || len(m.Chat.MediaSpans) == 0 || len(m.Chat.RenderedLines) == 0 {
 		return
 	}
 
-	messages := m.Session.GetMessages()
 	totalLines := len(m.Chat.RenderedLines)
 	visStart := max(0, m.Chat.Viewport.YOffset-10)
 	visEnd := min(totalLines, m.Chat.Viewport.YOffset+m.Chat.Viewport.Height+10)
 
-	for i, msg := range messages {
-		if msg.Type != types.ImageMessage && msg.Type != types.PDFMessage {
+	for _, span := range m.Chat.MediaSpans {
+		if span.EndRow <= visStart || span.StartRow >= visEnd {
 			continue
 		}
-		start, ok := m.Chat.MessageLineOffsets[i]
-		if !ok {
-			continue
-		}
-		end := totalLines
-		for j := i + 1; j < len(messages); j++ {
-			if nextStart, exists := m.Chat.MessageLineOffsets[j]; exists && nextStart > start {
-				end = nextStart
-				break
-			}
-		}
-		if end <= visStart || start >= visEnd {
-			continue
-		}
-		EnsureKittyImageUploaded(mediaMessageCacheKey(msg), m.Chat.Viewport.Width)
+		EnsureKittyImageUploaded(span.CacheKey, m.Chat.Viewport.Width)
 	}
 }
