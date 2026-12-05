@@ -408,6 +408,7 @@ func (m Model) regenerateFromMessage(currIdx int) (tea.Model, tea.Cmd) {
 		m.Session.Cancel()
 		m.Chat.IsStreaming = false
 		m.Chat.EventSub = nil
+		delete(m.Chat.SessionSubs, m.Session.GetID())
 	}
 
 	m.ActiveOverlay = overlayNone
@@ -432,6 +433,7 @@ func (m Model) branchFromMessage(currIdx int) (tea.Model, tea.Cmd) {
 		m.Chat.IsAIRendering = false
 		m.Chat.PendingAIRender = false
 		m.Chat.EventSub = nil
+		delete(m.Chat.SessionSubs, m.Session.GetID())
 		m.StatusText = ""
 		m.State = stateIdle
 	}
@@ -460,6 +462,7 @@ func (m Model) branchFromMessage(currIdx int) (tea.Model, tea.Cmd) {
 	m.ActiveOverlay = overlayNone
 	m.Session = newSess
 	m.IsHibernated = false
+	m.Chat.EventSub = nil
 	m.ClearCache()
 	m.syncActiveQueue()
 	m.addActiveSession(newSess)

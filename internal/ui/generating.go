@@ -19,6 +19,10 @@ func (m Model) startGenerationEvents(eventChan <-chan types.SessionEvent) (Model
 	m.Chat.IsAIRendering = false
 	m.Chat.PendingAIRender = false
 	m.Chat.EventSub = eventChan
+	if m.Chat.SessionSubs == nil {
+		m.Chat.SessionSubs = make(map[string]<-chan types.SessionEvent)
+	}
+	m.Chat.SessionSubs[m.Session.GetID()] = eventChan
 	m.Chat.AutoScroll = true
 	if m.shouldFocusTextArea() {
 		m.Chat.TextArea.Focus()
@@ -65,6 +69,9 @@ func (m Model) cancelGeneration() (Model, tea.Cmd) {
 	m.Chat.IsAIRendering = false
 	m.Chat.PendingAIRender = false
 	m.Chat.EventSub = nil
+	if m.Session != nil {
+		delete(m.Chat.SessionSubs, m.Session.GetID())
+	}
 	m.Chat.LastInteractionFailed = true
 	m.StatusText = ""
 	m.State = stateIdle

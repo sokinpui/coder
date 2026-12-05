@@ -69,6 +69,7 @@ func (m Model) newSession(mode string) (Model, tea.Cmd) {
 	m.Chat.IsStreaming = false
 	m.Chat.IsAIRendering = false
 	m.Chat.PendingAIRender = false
+	m.Chat.EventSub = nil
 	m.Chat.LastInteractionFailed = false
 	m.syncActiveQueue()
 	m.Chat.TextArea.Reset()

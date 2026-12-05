@@ -454,14 +454,6 @@ func loadConversationCmd(sess engine.EngineSession, filename string) tea.Cmd {
 }
 
 func saveConversationCmd(sess engine.EngineSession) tea.Cmd {
-	return saveSessionCmd(sess, false)
-}
-
-func saveAndEvictSessionCmd(sess engine.EngineSession) tea.Cmd {
-	return saveSessionCmd(sess, true)
-}
-
-func saveSessionCmd(sess engine.EngineSession, evict bool) tea.Cmd {
 	if sess == nil || (!sess.HasChatHistory() && sess.GetHistoryFilename() == "" && len(sess.GetQueuedPrompts()) == 0) {
 		return nil
 	}
@@ -470,7 +462,6 @@ func saveSessionCmd(sess engine.EngineSession, evict bool) tea.Cmd {
 		err := sess.SaveConversation()
 		return sessionSavedMsg{
 			sessID: sessID,
-			evict:  evict,
 			err:    err,
 		}
 	}

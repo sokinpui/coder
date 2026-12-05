@@ -32,6 +32,7 @@ type ChatModel struct {
 	Viewport                 viewport.Model
 	Spinner                  spinner.Model
 	EventSub                 <-chan types.SessionEvent
+	SessionSubs              map[string]<-chan types.SessionEvent
 	IsStreaming              bool
 	IsAIRendering            bool
 	PendingAIRender          bool
@@ -85,6 +86,7 @@ func NewChat(initialInput string) ChatModel {
 		TextArea:            ta,
 		Viewport:            viewport.New(80, 20),
 		Spinner:             s,
+		SessionSubs:         make(map[string]<-chan types.SessionEvent),
 		IsFetchingModels:    true,
 		MessageLineOffsets:  make(map[int]int),
 		EditingMessageIndex: -1,

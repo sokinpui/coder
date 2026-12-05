@@ -231,7 +231,7 @@ func (m *Model) retireSessionCmd(oldSess engine.EngineSession) tea.Cmd {
 		return nil
 	}
 	if oldSess.HasChatHistory() || oldSess.GetHistoryFilename() != "" || len(oldSess.GetQueuedPrompts()) > 0 {
-		return saveAndEvictSessionCmd(oldSess)
+		return saveConversationCmd(oldSess)
 	}
 	oldSess.ReleaseMemory()
 	m.removeActiveSession(oldSess.GetID())

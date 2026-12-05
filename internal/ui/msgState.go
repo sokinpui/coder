@@ -111,7 +111,6 @@ type (
 	}
 	sessionSavedMsg struct {
 		sessID string
-		evict  bool
 		err    error
 	}
 	idleCheckTickMsg    struct{}

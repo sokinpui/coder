@@ -132,17 +132,19 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		}
 
 		if msg.event.Kind == types.EventError {
-			m.Chat.IsStreaming = false
-			m.Chat.IsAIRendering = false
-			m.Chat.PendingAIRender = false
-			m.Chat.LastInteractionFailed = true
-			m.State = stateIdle
-			m.StatusText = ""
-			if m.ActiveOverlay == overlayConfirm {
-				m.ActiveOverlay = overlayNone
-			}
-			m.ConfirmRequest = nil
+			targetSess.Cancel()
+			delete(m.Chat.SessionSubs, targetSess.GetID())
 			if isActive {
+				m.Chat.IsStreaming = false
+				m.Chat.IsAIRendering = false
+				m.Chat.PendingAIRender = false
+				m.Chat.LastInteractionFailed = true
+				m.State = stateIdle
+				m.StatusText = ""
+				if m.ActiveOverlay == overlayConfirm {
+					m.ActiveOverlay = overlayNone
+				}
+				m.ConfirmRequest = nil
 				m.Chat.Viewport.SetContent(m.renderConversation())
 				if m.Chat.AutoScroll {
 					m.Chat.Viewport.GotoBottom()
@@ -154,11 +156,10 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				if m.shouldFocusTextArea() {
 					m.Chat.TextArea.Focus()
 				}
+			} else if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 1 && len(m.Selector.Tabs) > 0 {
+				m = m.refreshHistorySelectorItems()
 			}
-			if isActive {
-				return m, saveConversationCmd(targetSess), true
-			}
-			return m, saveAndEvictSessionCmd(targetSess), true
+			return m, saveConversationCmd(targetSess), true
 		}
 
 		if msg.event.Kind == types.EventToolConfirm && isActive {
@@ -279,6 +280,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		targetSess.Cancel()
+		delete(m.Chat.SessionSubs, targetSess.GetID())
 
 		messages := targetSess.GetMessages()
 		if len(messages) > 0 && messages[len(messages)-1].Type == types.AIMessage && messages[len(messages)-1].Content == "" {
@@ -437,6 +439,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			}
 			m.Session = msg.newSess
 			m.IsHibernated = false
+			m.Chat.EventSub = nil
 			m.ClearCache()
 			m.setQueuedPrompts(oldQueue)
 			m.addActiveSession(msg.newSess)
@@ -467,6 +470,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.ActiveOverlay = overlayNone
 		m.Session = msg.sess
 		m.IsHibernated = false
+		m.Chat.EventSub = nil
 		m.ClearCache()
 		m.syncActiveQueue()
 		m.addActiveSession(msg.sess)
@@ -517,6 +521,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.ActiveOverlay = overlayNone
 		m.Session = msg.sess
 		m.IsHibernated = false
+		m.Chat.EventSub = m.Chat.SessionSubs[msg.sess.GetID()]
 		m.syncActiveQueue()
 		m.ClearCache()
 		m.AvailableCommands = msg.sess.GetSupportedCommands()
@@ -537,9 +542,11 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			}
 		} else {
 			m.State = stateIdle
+			m.StatusText = ""
 			m.Chat.IsStreaming = false
 			m.Chat.IsAIRendering = false
 			m.Chat.PendingAIRender = false
+			m.Chat.EventSub = nil
 			m.Chat.TextArea.Focus()
 		}
 		m.Chat.LastInteractionFailed = false
@@ -580,12 +587,8 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if !targetSess.IsStreaming() {
 			targetSess.ReleaseMemory()
 		}
-		isForeground := m.Session != nil && targetSess.GetID() == m.Session.GetID()
-		if msg.evict && !isForeground && !targetSess.IsStreaming() && len(targetSess.GetQueuedPrompts()) == 0 {
-			m.removeActiveSession(targetSess.GetID())
-			if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 1 && len(m.Selector.Tabs) > 0 {
-				m = m.refreshHistorySelectorItems()
-			}
+		if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 1 && len(m.Selector.Tabs) > 0 {
+			m = m.refreshHistorySelectorItems()
 		}
 		return m, nil, true
 
@@ -763,6 +766,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		targetSess.Cancel()
+		delete(m.Chat.SessionSubs, targetSess.GetID())
 
 		errorContent := fmt.Sprintf("\n**Error:**\n```\n%v\n```\n", msg.error)
 		messages := targetSess.GetMessages()
@@ -795,10 +799,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				m.Chat.TextArea.Focus()
 			}
 		}
-		if m.Session != nil && targetSess.GetID() == m.Session.GetID() {
-			return m, saveConversationCmd(targetSess), true
-		}
-		return m, saveAndEvictSessionCmd(targetSess), true
+		return m, saveConversationCmd(targetSess), true
 
 	case tokenCountResultMsg:
 		if m.Session != nil && m.Session.GetID() == msg.sessID {
@@ -873,6 +874,10 @@ func (m Model) finishBackgroundSession(targetSess engine.EngineSession) (tea.Mod
 					})
 					break
 				}
+				if m.Chat.SessionSubs == nil {
+					m.Chat.SessionSubs = make(map[string]<-chan types.SessionEvent)
+				}
+				m.Chat.SessionSubs[targetSess.GetID()] = eventChan
 				cmds = append(cmds, listenForEvents(targetSess.GetID(), eventChan))
 				return m, tea.Batch(cmds...), true
 			}
@@ -891,17 +896,21 @@ func (m Model) finishBackgroundSession(targetSess engine.EngineSession) (tea.Mod
 					})
 					break
 				}
+				if m.Chat.SessionSubs == nil {
+					m.Chat.SessionSubs = make(map[string]<-chan types.SessionEvent)
+				}
+				m.Chat.SessionSubs[targetSess.GetID()] = eventChan
 				cmds = append(cmds, listenForEvents(targetSess.GetID(), eventChan))
 				return m, tea.Batch(cmds...), true
 			}
 		}
 	}
 
-	if cmd := m.retireSessionCmd(targetSess); cmd != nil {
-		return m, cmd, true
-	}
 	if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 1 && len(m.Selector.Tabs) > 0 {
 		m = m.refreshHistorySelectorItems()
+	}
+	if cmd := m.retireSessionCmd(targetSess); cmd != nil {
+		return m, cmd, true
 	}
 	return m, nil, true
 }
