@@ -62,8 +62,9 @@ type (
 		count  int
 	}
 	toolRenderResult struct {
-		key   ToolCacheKey
-		value string
+		msgIdx int
+		key    ToolCacheKey
+		value  string
 	}
 	toolsBatchRenderedMsg struct {
 		sessID  string

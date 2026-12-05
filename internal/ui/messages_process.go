@@ -15,7 +15,7 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if msg.err != nil {
 			errorContent := fmt.Sprintf("\n**Editor Error:**\n```\n%v\n```\n", msg.err)
 			m.Session.AddMessages(types.Message{Type: types.CommandErrorResultMessage, Content: errorContent})
-			m.Chat.Viewport.SetContent(m.renderConversation())
+			m.syncViewport(0)
 			m.Chat.Viewport.GotoBottom()
 			m.Chat.EditingMessageIndex = -1
 			return m, tea.EnableMouseCellMotion, true
@@ -43,7 +43,7 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				cmd = textarea.Blink
 			}
 
-			m.Chat.Viewport.SetContent(m.renderConversation())
+			m.syncViewport(0)
 			m.Chat.Viewport.GotoBottom()
 
 			m.Chat.EditingMessageIndex = -1
@@ -76,7 +76,7 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if msg.err != nil {
 			errorContent := fmt.Sprintf("\n**Editor Error:**\n```\n%v\n```\n", msg.err)
 			m.Session.AddMessages(types.Message{Type: types.CommandErrorResultMessage, Content: errorContent})
-			m.Chat.Viewport.SetContent(m.renderConversation())
+			m.syncViewport(0)
 			m.Chat.Viewport.GotoBottom()
 			return m, tea.EnableMouseCellMotion, true
 		}
@@ -109,7 +109,7 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		}
 		m.State = stateIdle
 		m.Chat.TextArea.Focus()
-		m.Chat.Viewport.SetContent(m.renderConversation())
+		m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-2))
 		m.Chat.Viewport.GotoBottom()
 		return m, tea.Batch(textarea.Blink, tea.EnableMouseCellMotion, m.updateTokenCountCmd()), true
 	}

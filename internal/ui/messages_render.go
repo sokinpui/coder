@@ -27,10 +27,12 @@ func (m Model) handleRenderMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			Width:   msg.width,
 		}
 
-		m.Chat.Viewport.SetContent(m.renderConversation())
-		if m.Chat.AutoScroll {
-			m.Chat.Viewport.GotoBottom()
+		if m.Chat.IsStreaming && m.isTailOffScreen(msg.msgIdx) {
+			m.markViewportDirty(msg.msgIdx)
+			return m, nil, true
 		}
+
+		m.syncViewportAnchored(msg.msgIdx)
 		expectedWidth := max(10, m.Chat.Viewport.Width)
 		if m.Chat.PendingAIRender || messages[msg.msgIdx].Content != msg.content || msg.width != expectedWidth {
 			return m.renderLastAIMessage(msg.sessID)
@@ -42,17 +44,26 @@ func (m Model) handleRenderMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 
+		messages := m.Session.GetMessages()
+		minIdx := len(messages)
+		updated := false
 		for _, res := range msg.results {
-			m.Chat.RenderCache[res.Index] = markdown.CachedRender{
-				Lines:   res.Lines,
-				Content: res.Content,
-				Width:   res.Width,
+			delete(m.Chat.PendingMdRenders, res.Index)
+			if res.Index >= 0 && res.Index < len(messages) && messages[res.Index].Content == res.Content {
+				m.Chat.RenderCache[res.Index] = markdown.CachedRender{
+					Lines:   res.Lines,
+					Content: res.Content,
+					Width:   res.Width,
+				}
+				updated = true
+				if res.Index < minIdx {
+					minIdx = res.Index
+				}
 			}
 		}
 
-		m.Chat.Viewport.SetContent(m.renderConversation())
-		if m.Chat.AutoScroll {
-			m.Chat.Viewport.GotoBottom()
+		if updated {
+			m.syncViewportAnchored(minIdx)
 		}
 		return m, nil, true
 
@@ -61,13 +72,25 @@ func (m Model) handleRenderMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 
-		for _, res := range msg.results {
-			m.Chat.ToolRenderCache[res.key] = res.value
+		if len(m.Chat.ToolRenderCache)+len(msg.results) >= maxToolRenderCacheEntries {
+			clear(m.Chat.ToolRenderCache)
 		}
 
-		m.Chat.Viewport.SetContent(m.renderConversation())
-		if m.Chat.AutoScroll {
-			m.Chat.Viewport.GotoBottom()
+		minIdx := len(m.Session.GetMessages())
+		hasRelevant := false
+		for _, res := range msg.results {
+			delete(m.Chat.PendingToolRenders, res.key)
+			m.Chat.ToolRenderCache[res.key] = res.value
+			if res.key.Mode == m.ToolMode {
+				hasRelevant = true
+				if res.msgIdx < minIdx {
+					minIdx = res.msgIdx
+				}
+			}
+		}
+
+		if hasRelevant {
+			m.syncViewportAnchored(minIdx)
 		}
 		return m, nil, true
 
@@ -76,34 +99,20 @@ func (m Model) handleRenderMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 
+		minIdx := len(m.Session.GetMessages())
 		for _, idx := range msg.indices {
 			delete(m.Chat.RenderCache, idx)
-		}
-
-		wasAtBottom := m.Chat.AutoScroll || m.Chat.Viewport.AtBottom()
-		oldY := m.Chat.Viewport.YOffset
-		anchorMsgIdx := -1
-		offsetInMsg := 0
-		if !wasAtBottom {
-			messages := m.Session.GetMessages()
-			for i := len(messages) - 1; i >= 0; i-- {
-				if offset, ok := m.Chat.MessageLineOffsets[i]; ok && offset <= oldY {
-					anchorMsgIdx = i
-					offsetInMsg = oldY - offset
-					break
-				}
+			if idx < minIdx {
+				minIdx = idx
 			}
 		}
+		if m.Chat.IsStreaming && len(msg.indices) > 0 && m.isTailOffScreen(minIdx) {
+			m.markViewportDirty(minIdx)
+			return m, nil, true
+		}
 
-		m.Chat.Viewport.SetContent(m.renderConversation())
-		if wasAtBottom {
-			m.Chat.Viewport.GotoBottom()
-			m.Chat.AutoScroll = true
-		} else if anchorMsgIdx != -1 {
-			if newOffset, ok := m.Chat.MessageLineOffsets[anchorMsgIdx]; ok {
-				maxOffset := max(0, len(m.Chat.RenderedLines)-m.Chat.Viewport.Height)
-				m.Chat.Viewport.SetYOffset(clamp(newOffset+offsetInMsg, 0, maxOffset))
-			}
+		if len(msg.indices) > 0 {
+			m.syncViewportAnchored(minIdx)
 		}
 
 		if msg.hasMore {
@@ -137,7 +146,7 @@ func (m Model) finalizeAIMessageRender(sessID string) (Model, tea.Cmd) {
 	messages := m.Session.GetMessages()
 	lastIdx := len(messages) - 1
 	if lastIdx < 0 || messages[lastIdx].Type != types.AIMessage {
-		m.Chat.Viewport.SetContent(m.renderConversation())
+		m.syncViewportFromDirty(max(0, len(messages)-1))
 		if m.Chat.AutoScroll {
 			m.Chat.Viewport.GotoBottom()
 		}
@@ -148,15 +157,15 @@ func (m Model) finalizeAIMessageRender(sessID string) (Model, tea.Cmd) {
 	expectedWidth := max(10, m.Chat.Viewport.Width)
 	isStale := !ok || cache.Content != messages[lastIdx].Content || cache.Width != expectedWidth
 	if isStale {
+		if m.Chat.ViewportDirty && m.Chat.DirtyFromMsg < lastIdx {
+			m.syncViewport(m.Chat.DirtyFromMsg)
+		}
 		m.Chat.IsAIRendering = true
 		m.Chat.PendingAIRender = false
 		viewportWidth := max(10, m.Chat.Viewport.Width)
 		return m, renderAIMessageCmd(sessID, lastIdx, messages[lastIdx].Content, viewportWidth)
 	}
 
-	m.Chat.Viewport.SetContent(m.renderConversation())
-	if m.Chat.AutoScroll {
-		m.Chat.Viewport.GotoBottom()
-	}
+	m.syncViewportAnchored(lastIdx)
 	return m, nil
 }

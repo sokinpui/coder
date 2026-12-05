@@ -38,7 +38,7 @@ func (m Model) startGenerationEvents(eventChan <-chan types.SessionEvent) (Model
 		delete(m.Chat.RenderCache, len(messages)-1)
 	}
 
-	m.Chat.Viewport.SetContent(m.renderConversation())
+	m.syncViewportFromDirty(max(0, len(messages)-2))
 	m.Chat.Viewport.GotoBottom()
 
 	cmds := []tea.Cmd{
@@ -91,7 +91,7 @@ func (m Model) cancelGeneration() (Model, tea.Cmd) {
 	}
 
 	m.Chat.TextArea.Focus()
-	m.Chat.Viewport.SetContent(m.renderConversation())
+	m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-2))
 	m.Chat.Viewport.GotoBottom()
 	m = m.updateLayout()
 	return m, tea.Batch(textarea.Blink, m.updateTokenCountCmd(), m.renderUncachedCmd(), saveConversationCmd(m.Session))

@@ -94,7 +94,19 @@ func NewModel(sess engine.EngineSession, initialInput string) (Model, error) {
 func (m *Model) ClearCache() {
 	m.Chat.RenderCache = make(map[int]markdown.CachedRender)
 	m.Chat.ToolRenderCache = make(map[ToolCacheKey]string)
+	m.Chat.PendingMdRenders = make(map[int]mdPendingKey)
+	m.Chat.PendingToolRenders = make(map[ToolCacheKey]struct{})
+	m.Chat.MsgLineSlices = nil
+	m.Chat.RenderedLines = nil
+	m.Chat.MessageSpans = nil
+	m.Chat.MediaSpans = nil
+	m.Chat.MessageLineOffsets = nil
 	m.Chat.MsgLineMetas = nil
+	m.Chat.LastRenderedWidth = 0
+	m.Chat.LastStreamingTailStart = -1
+	m.Chat.ViewportDirty = false
+	m.Chat.DirtyFromMsg = 0
+	m.Chat.Viewport.SetLines(nil)
 }
 
 func (m *Model) PruneCacheAfter(idx int) {
@@ -122,6 +134,9 @@ func (m *Model) RemapCacheOnDelete(deletedIndices []int, totalOld int) {
 		}
 	}
 	m.Chat.RenderCache = newRenderCache
+	m.Chat.MsgLineSlices = nil
+	clear(m.Chat.PendingMdRenders)
+	clear(m.Chat.PendingToolRenders)
 }
 
 func (m Model) renderUncachedCmd() tea.Cmd {
@@ -130,21 +145,75 @@ func (m Model) renderUncachedCmd() tea.Cmd {
 	}
 	messages := m.Session.GetMessages()
 	width := m.Chat.Viewport.Width
+	startIdx, endIdx := visibleMessageIndexRange(
+		messages,
+		m.Chat.MessageSpans,
+		len(m.Chat.RenderedLines),
+		m.Chat.Viewport.YOffset,
+		m.Chat.Viewport.Height,
+		m.Chat.AutoScroll,
+	)
 	mdCmd := renderUncachedMessagesCmd(
 		m.Session.GetID(),
 		messages,
+		startIdx,
+		endIdx,
 		m.Chat.RenderCache,
+		m.Chat.PendingMdRenders,
 		width,
 		m.Chat.IsStreaming,
 	)
 	toolCmd := renderUncachedToolsCmd(
 		m.Session.GetID(),
 		messages,
+		startIdx,
+		endIdx,
 		m.Chat.ToolRenderCache,
+		m.Chat.PendingToolRenders,
 		m.ToolMode,
 		width,
+		m.Chat.IsStreaming,
 	)
 	mediaCmd := m.renderUncachedMediaCmd()
+	return tea.Batch(mdCmd, toolCmd, mediaCmd)
+}
+
+func (m Model) renderUncachedVisibleCmd() tea.Cmd {
+	if m.Session == nil {
+		return nil
+	}
+	messages := m.Session.GetMessages()
+	width := m.Chat.Viewport.Width
+	startIdx, endIdx := visibleMessageIndexRange(
+		messages,
+		m.Chat.MessageSpans,
+		len(m.Chat.RenderedLines),
+		m.Chat.Viewport.YOffset,
+		m.Chat.Viewport.Height,
+		m.Chat.AutoScroll,
+	)
+	mdCmd := renderUncachedMessagesCmd(
+		m.Session.GetID(),
+		messages,
+		startIdx,
+		endIdx,
+		m.Chat.RenderCache,
+		m.Chat.PendingMdRenders,
+		width,
+		m.Chat.IsStreaming,
+	)
+	toolCmd := renderUncachedToolsCmd(
+		m.Session.GetID(),
+		messages,
+		startIdx,
+		endIdx,
+		m.Chat.ToolRenderCache,
+		m.Chat.PendingToolRenders,
+		m.ToolMode,
+		width,
+		m.Chat.IsStreaming,
+	)
+	mediaCmd := m.renderUncachedVisibleMediaCmd()
 	return tea.Batch(mdCmd, toolCmd, mediaCmd)
 }
 

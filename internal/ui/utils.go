@@ -70,11 +70,26 @@ func renderAIMessageCmd(sessID string, msgIdx int, content string, width int) te
 	}
 }
 
-func renderUncachedMessagesCmd(sessID string, messages []types.Message, cache map[int]markdown.CachedRender, width int, isStreaming bool) tea.Cmd {
-	var items []markdown.RenderItem
+func renderUncachedMessagesCmd(
+	sessID string,
+	messages []types.Message,
+	startIdx int,
+	endIdx int,
+	cache map[int]markdown.CachedRender,
+	pending map[int]mdPendingKey,
+	width int,
+	isStreaming bool,
+) tea.Cmd {
 	total := len(messages)
+	startIdx = max(0, startIdx)
+	endIdx = min(total, endIdx)
+	if startIdx >= endIdx || width <= 0 {
+		return nil
+	}
 
-	for i, msg := range messages {
+	var items []markdown.RenderItem
+	for i := startIdx; i < endIdx; i++ {
+		msg := messages[i]
 		if msg.Type != types.AIMessage || msg.Content == "" {
 			continue
 		}
@@ -83,6 +98,12 @@ func renderUncachedMessagesCmd(sessID string, messages []types.Message, cache ma
 		}
 		if c, ok := cache[i]; ok && c.Content == msg.Content && c.Width == width {
 			continue
+		}
+		if pending != nil {
+			if p, ok := pending[i]; ok && p.Content == msg.Content && p.Width == width {
+				continue
+			}
+			pending[i] = mdPendingKey{Content: msg.Content, Width: width}
 		}
 		items = append(items, markdown.RenderItem{Index: i, Content: msg.Content})
 	}
@@ -109,6 +130,7 @@ const (
 )
 
 type toolWorkItem struct {
+	msgIdx   int
 	key      ToolCacheKey
 	kind     toolWorkKind
 	call     types.ToolCall
@@ -117,51 +139,86 @@ type toolWorkItem struct {
 	toolName string
 }
 
-func renderUncachedToolsCmd(sessID string, messages []types.Message, cache map[ToolCacheKey]string, currentMode ToolViewMode, width int) tea.Cmd {
-	if len(messages) == 0 || width <= 0 {
+func renderUncachedToolsCmd(
+	sessID string,
+	messages []types.Message,
+	startIdx int,
+	endIdx int,
+	cache map[ToolCacheKey]string,
+	pending map[ToolCacheKey]struct{},
+	currentMode ToolViewMode,
+	width int,
+	isStreaming bool,
+) tea.Cmd {
+	total := len(messages)
+	startIdx = max(0, startIdx)
+	endIdx = min(total, endIdx)
+	if isStreaming && total > 0 {
+		tailStart := total - 1
+		if lastGroup := messages[tailStart].GroupID; lastGroup != "" {
+			for tailStart > 0 && messages[tailStart-1].GroupID == lastGroup {
+				tailStart--
+			}
+		}
+		if endIdx > tailStart {
+			endIdx = tailStart
+		}
+	}
+	if startIdx >= endIdx || width <= 0 {
 		return nil
 	}
 
 	var items []toolWorkItem
-	modesToWarm := []ToolViewMode{currentMode}
+	var toolNames map[string]string
 
-	for _, msg := range messages {
+	for i := startIdx; i < endIdx; i++ {
+		msg := messages[i]
 		if msg.Type == types.AIMessage || msg.Type == types.ToolCallMessage {
 			for _, tc := range msg.ToolCalls {
 				id := ToolCallKeyID(tc)
-				for _, mode := range modesToWarm {
-					key := ToolCacheKey{ID: id, Mode: mode, Width: width}
-					if _, ok := cache[key]; ok {
-						continue
-					}
-					if mode == currentMode && len(items) >= 200 {
-						continue
-					}
-					items = append(items, toolWorkItem{
-						key:  key,
-						kind: toolWorkCall,
-						call: tc,
-					})
+				key := ToolCacheKey{ID: id, Mode: currentMode, Width: width}
+				if _, ok := cache[key]; ok {
+					continue
 				}
+				if pending != nil {
+					if _, ok := pending[key]; ok {
+						continue
+					}
+					pending[key] = struct{}{}
+				}
+				items = append(items, toolWorkItem{
+					msgIdx: i,
+					key:    key,
+					kind:   toolWorkCall,
+					call:   tc,
+				})
 			}
 		}
 
 		if msg.Type == types.ToolResultMessage {
-			toolName := GetToolNameForCallID(messages, msg.ToolCallID)
+			if toolNames == nil {
+				toolNames = buildToolNameMap(messages[:endIdx])
+			}
+			toolName := toolNames[msg.ToolCallID]
 			id := ToolResultKeyID(msg.ToolCallID, toolName, msg.Content)
-			for _, mode := range modesToWarm {
-				key := ToolCacheKey{ID: id, Mode: mode, Width: width}
-				if _, ok := cache[key]; ok {
+			key := ToolCacheKey{ID: id, Mode: currentMode, Width: width}
+			if _, ok := cache[key]; ok {
+				continue
+			}
+			if pending != nil {
+				if _, ok := pending[key]; ok {
 					continue
 				}
-				items = append(items, toolWorkItem{
-					key:      key,
-					kind:     toolWorkResult,
-					content:  msg.Content,
-					callID:   msg.ToolCallID,
-					toolName: toolName,
-				})
+				pending[key] = struct{}{}
 			}
+			items = append(items, toolWorkItem{
+				msgIdx:   i,
+				key:      key,
+				kind:     toolWorkResult,
+				content:  msg.Content,
+				callID:   msg.ToolCallID,
+				toolName: toolName,
+			})
 		}
 	}
 
@@ -202,7 +259,7 @@ func batchRenderTools(items []toolWorkItem, width int) []toolRenderResult {
 				} else {
 					val = RenderToolResult(job.content, job.callID, job.toolName, job.key.Mode, width)
 				}
-				results <- toolRenderResult{key: job.key, value: val}
+				results <- toolRenderResult{msgIdx: job.msgIdx, key: job.key, value: val}
 			}
 		})
 	}

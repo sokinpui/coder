@@ -133,7 +133,7 @@ func (m Model) openModelSelector(initialQuery string) (Model, tea.Cmd) {
 				types.Message{Type: types.CommandResultMessage, Content: fmt.Sprintf("Switched model to: %s", modelName)},
 			)
 			mod.ActiveOverlay = overlayNone
-			mod.Chat.Viewport.SetContent(mod.renderConversation())
+			mod.syncViewportFromDirty(max(0, len(mod.Session.GetMessages())-2))
 			mod.Chat.Viewport.GotoBottom()
 			if mod.shouldFocusTextArea() {
 				mod.Chat.TextArea.Focus()
@@ -190,7 +190,7 @@ func (m Model) openReasoningSelector() (Model, tea.Cmd) {
 				types.Message{Type: types.CommandResultMessage, Content: fmt.Sprintf("Switched reasoning effort to: %s", effort)},
 			)
 			mod.ActiveOverlay = overlayNone
-			mod.Chat.Viewport.SetContent(mod.renderConversation())
+			mod.syncViewportFromDirty(max(0, len(mod.Session.GetMessages())-2))
 			mod.Chat.Viewport.GotoBottom()
 			if mod.shouldFocusTextArea() {
 				mod.Chat.TextArea.Focus()

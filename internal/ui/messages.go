@@ -42,7 +42,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				Content: fmt.Sprintf("Failed to fetch models: %v", msg.err),
 			})
 			if m.ActiveOverlay == overlayNone {
-				m.Chat.Viewport.SetContent(m.renderConversation())
+				m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-1))
 				m.Chat.Viewport.GotoBottom()
 			}
 			return m, nil, true
@@ -60,7 +60,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				Content: "Warning: Server returned no available models.",
 			})
 			if m.ActiveOverlay == overlayNone {
-				m.Chat.Viewport.SetContent(m.renderConversation())
+				m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-1))
 				m.Chat.Viewport.GotoBottom()
 			}
 			return m, nil, true
@@ -93,7 +93,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				Content: strings.Join(errorStrings, "\n"),
 			})
 			if m.ActiveOverlay == overlayNone {
-				m.Chat.Viewport.SetContent(m.renderConversation())
+				m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-1))
 				m.Chat.Viewport.GotoBottom()
 			}
 		}
@@ -112,7 +112,12 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		switch m.State {
 		case stateAsking, stateThinking:
 			if !m.updateThinkingSpinnerLine() {
-				m.Chat.Viewport.SetContent(m.renderConversation())
+				tailIdx := len(m.Session.GetMessages())
+				if m.isTailOffScreen(tailIdx) {
+					m.markViewportDirty(tailIdx)
+					return m, spinnerCmd, true
+				}
+				m.syncViewport(tailIdx)
 			}
 			if m.Chat.AutoScroll {
 				m.Chat.Viewport.GotoBottom()
@@ -145,7 +150,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 					m.ActiveOverlay = overlayNone
 				}
 				m.ConfirmRequest = nil
-				m.Chat.Viewport.SetContent(m.renderConversation())
+				m.syncViewportFromDirty(m.streamingTailIndex(targetSess))
 				if m.Chat.AutoScroll {
 					m.Chat.Viewport.GotoBottom()
 				}
@@ -169,7 +174,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			}
 			m.ActiveOverlay = overlayConfirm
 			m.Chat.TextArea.Blur()
-			m.Chat.Viewport.SetContent(m.renderConversation())
+			m.syncViewportFromDirty(m.streamingTailIndex(targetSess))
 			if m.Chat.AutoScroll {
 				m.Chat.Viewport.GotoBottom()
 			}
@@ -198,17 +203,27 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			} else {
 				m.StatusText = "Preparing tool"
 			}
-			m.Chat.Viewport.SetContent(m.renderConversation())
-			if m.Chat.AutoScroll {
-				m.Chat.Viewport.GotoBottom()
+			tailIdx := m.streamingTailIndex(targetSess)
+			if m.isTailOffScreen(tailIdx) {
+				m.markViewportDirty(tailIdx)
+			} else {
+				m.syncViewport(tailIdx)
+				if m.Chat.AutoScroll {
+					m.Chat.Viewport.GotoBottom()
+				}
 			}
 		}
 
 		if msg.event.Kind == types.EventToolOutputChunk && isActive {
 			m.State = stateThinking
-			m.Chat.Viewport.SetContent(m.renderConversation())
-			if m.Chat.AutoScroll {
-				m.Chat.Viewport.GotoBottom()
+			tailIdx := m.streamingTailIndex(targetSess)
+			if m.isTailOffScreen(tailIdx) {
+				m.markViewportDirty(tailIdx)
+			} else {
+				m.syncViewport(tailIdx)
+				if m.Chat.AutoScroll {
+					m.Chat.Viewport.GotoBottom()
+				}
 			}
 		}
 
@@ -236,14 +251,16 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 					m.Chat.StateStartTime = time.Now()
 					m.StatusText = "Generating"
 				}
-				if !m.Chat.IsAIRendering {
+				msgs := targetSess.GetMessages()
+				aiIdx := max(0, len(msgs)-1)
+				if m.isTailOffScreen(aiIdx) {
+					m.markViewportDirty(aiIdx)
+				} else if !m.Chat.IsAIRendering {
 					m.Chat.IsAIRendering = true
 					m.Chat.PendingAIRender = false
 					viewportWidth := max(10, m.Chat.Viewport.Width)
-					msgs := targetSess.GetMessages()
-					aiIdx := len(msgs) - 1
 					latestContent := ""
-					if aiIdx >= 0 {
+					if aiIdx < len(msgs) {
 						latestContent = msgs[aiIdx].Content
 					}
 					renderCmd = renderAIMessageCmd(msg.sessID, aiIdx, latestContent, viewportWidth)
@@ -254,9 +271,17 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		}
 
 		if isActive && (msg.event.Kind == types.EventToolCall || msg.event.Kind == types.EventToolResult || thinkingChanged) {
-			m.Chat.Viewport.SetContent(m.renderConversation())
-			if m.Chat.AutoScroll {
-				m.Chat.Viewport.GotoBottom()
+			tailIdx := len(targetSess.GetMessages())
+			if msg.event.Kind == types.EventToolCall || msg.event.Kind == types.EventToolResult {
+				tailIdx = m.streamingTailIndex(targetSess)
+			}
+			if m.isTailOffScreen(tailIdx) {
+				m.markViewportDirty(tailIdx)
+			} else {
+				m.syncViewport(tailIdx)
+				if m.Chat.AutoScroll {
+					m.Chat.Viewport.GotoBottom()
+				}
 			}
 		}
 
@@ -268,7 +293,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if isActive && (msg.event.Kind == types.EventToolCall || msg.event.Kind == types.EventToolResult) {
 			extraCmds = append(extraCmds, m.updateTokenCountCmd())
 		}
-		if isActive && msg.event.Kind == types.EventToolResult && m.KittyImage {
+		if isActive && msg.event.Kind == types.EventToolResult && m.KittyImage && !m.Chat.ViewportDirty {
 			extraCmds = append(extraCmds, m.renderUncachedMediaCmd())
 		}
 
@@ -424,7 +449,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				m.Session.AddMessages(
 					types.Message{Type: types.CommandErrorResultMessage, Content: fmt.Sprintf("Compaction failed: %v", msg.err)},
 				)
-				m.Chat.Viewport.SetContent(m.renderConversation())
+				m.syncViewport(0)
 				m.Chat.Viewport.GotoBottom()
 				m.Chat.TextArea.Focus()
 				m = m.updateLayout()
@@ -447,7 +472,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.CommandDescriptions = msg.newSess.GetCommandDescriptions()
 			sort.Strings(m.AvailableCommands)
 			m.StatusBarMessage = "Branched to compacted session."
-			m.Chat.Viewport.SetContent(m.renderConversation())
+			m.syncViewport(0)
 			m.Chat.Viewport.GotoBottom()
 			m.Chat.TextArea.Focus()
 			m = m.updateLayout()
@@ -507,7 +532,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.Chat.TextArea.Reset()
 		m.Chat.TextArea.SetHeight(1)
 		m = m.updateLayout()
-		m.Chat.Viewport.SetContent(m.renderConversation())
+		m.syncViewport(0)
 		m.Chat.Viewport.GotoBottom()
 		var cmds []tea.Cmd
 		cmds = append(cmds, textarea.Blink, m.updateTokenCountCmd(), m.renderUncachedCmd())
@@ -553,7 +578,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.Chat.TextArea.Reset()
 		m.Chat.TextArea.SetHeight(1)
 		m = m.updateLayout()
-		m.Chat.Viewport.SetContent(m.renderConversation())
+		m.syncViewport(0)
 		m.Chat.Viewport.GotoBottom()
 		var cmds []tea.Cmd
 		cmds = append(cmds, textarea.Blink, m.updateTokenCountCmd(), m.renderUncachedCmd())
@@ -628,7 +653,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				Content: msg.Content,
 				Data:    msg.Data,
 			})
-			m.Chat.Viewport.SetContent(m.renderConversation())
+			m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-1))
 			m.Chat.Viewport.GotoBottom()
 			return m, m.updateTokenCountCmd(), true
 		} else {
@@ -746,7 +771,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			errorContent := fmt.Sprintf("\n**Error loading initial context:**\n```\n%v\n```\n", msg.err)
 			m.Session.AddMessages(types.Message{Type: types.CommandErrorResultMessage, Content: errorContent})
 			if m.ActiveOverlay == overlayNone {
-				m.Chat.Viewport.SetContent(m.renderConversation())
+				m.syncViewport(0)
 				m.Chat.Viewport.GotoBottom()
 			}
 			return m, nil, true
@@ -787,7 +812,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.Chat.PendingAIRender = false
 			m.Chat.LastInteractionFailed = true
 			m.State = stateIdle
-			m.Chat.Viewport.SetContent(m.renderConversation())
+			m.syncViewportFromDirty(max(0, len(messages)-2))
 			if m.Chat.AutoScroll {
 				m.Chat.Viewport.GotoBottom()
 			}
@@ -837,7 +862,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				m.LastActivityAt = time.Now()
 				return m, wakeCmd, false
 			}
-			m.Chat.Viewport.SetContent(m.renderConversation())
+			m.syncViewport(0)
 			if m.Chat.AutoScroll || m.Chat.Viewport.PastBottom() {
 				m.Chat.Viewport.GotoBottom()
 			}
@@ -932,11 +957,17 @@ func (m Model) hibernateForegroundSession() Model {
 	ClearKittyImageCache()
 	releaseGlobalCaches()
 	m.Chat.RenderedLines = nil
+	m.Chat.MsgLineSlices = nil
 	m.Chat.MessageSpans = nil
 	m.Chat.MsgLineMetas = nil
 	m.Chat.MediaSpans = nil
 	m.Chat.MessageLineOffsets = nil
+	m.Chat.LastRenderedWidth = 0
+	m.Chat.LastStreamingTailStart = -1
+	m.Chat.ViewportDirty = false
+	m.Chat.DirtyFromMsg = 0
 	m.Chat.Selection = TextSelection{}
+	m.Chat.Viewport.SetLines(nil)
 	return m
 }
 
@@ -970,7 +1001,7 @@ func (m Model) wakeFromHibernation() (Model, tea.Cmd) {
 	m.Session.PrependMessages(welcome, dirInfo)
 	m.syncActiveQueue()
 	m = m.updateLayout()
-	m.Chat.Viewport.SetContent(m.renderConversation())
+	m.syncViewport(0)
 	if wasAtBottom {
 		m.Chat.Viewport.GotoBottom()
 		m.Chat.AutoScroll = true

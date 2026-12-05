@@ -20,7 +20,7 @@ func (m Model) handleEvent(event types.Event) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case types.MessagesUpdated:
-		m.Chat.Viewport.SetContent(m.renderConversation())
+		m.syncViewport(0)
 		m.Chat.Viewport.GotoBottom()
 		m = m.updateLayout()
 		return m, tea.Batch(m.updateTokenCountCmd(), m.renderUncachedCmd())
@@ -81,7 +81,7 @@ func (m Model) newSession(mode string) (Model, tea.Cmd) {
 	m.Chat.PaletteOffset = 0
 	m.Chat.TextArea.Focus()
 	m.Chat.Viewport.GotoTop()
-	m.Chat.Viewport.SetContent(m.renderConversation())
+	m.syncViewport(0)
 	m = m.updateLayout()
 
 	return m, tea.Batch(m.retireSessionCmd(oldSess), m.updateTokenCountCmd(), m.renderUncachedCmd())
@@ -133,7 +133,7 @@ func (m Model) submitInput(input string, resetTextArea bool) (tea.Model, tea.Cmd
 		return m, nil
 	}
 
-	m.Chat.Viewport.SetContent(m.renderConversation())
+	m.syncViewport(0)
 	m.Chat.Viewport.GotoBottom()
 	m = m.updateLayout()
 	if resetTextArea && !shouldPreserve {
@@ -391,7 +391,7 @@ func (m Model) toggleKittyImage(args string) Model {
 	}
 	m.StatusBarMessage = fmt.Sprintf("Kitty image display %s.", state)
 	m.ClearCache()
-	m.Chat.Viewport.SetContent(m.renderConversation())
+	m.syncViewport(0)
 	return m
 }
 

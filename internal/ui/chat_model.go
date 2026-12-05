@@ -5,7 +5,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/viewport"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/sokinpui/coder/internal/types"
 	"github.com/sokinpui/coder/internal/ui/markdown"
@@ -44,9 +43,14 @@ type ToolCacheKey struct {
 	Width int
 }
 
+type mdPendingKey struct {
+	Content string
+	Width   int
+}
+
 type ChatModel struct {
 	TextArea                 textarea.Model
-	Viewport                 viewport.Model
+	Viewport                 ChatViewport
 	Spinner                  spinner.Model
 	EventSub                 <-chan types.SessionEvent
 	SessionSubs              map[string]<-chan types.SessionEvent
@@ -70,14 +74,21 @@ type ChatModel struct {
 	PreserveInputOnSubmit    bool
 	ToolRenderCache          map[ToolCacheKey]string
 	RenderCache              map[int]markdown.CachedRender
+	PendingMdRenders         map[int]mdPendingKey
+	PendingToolRenders       map[ToolCacheKey]struct{}
 	StateStartTime           time.Time
 	AutoSubmitPending        bool
 	IsPastingImage           bool
 	RenderedLines            []string
+	MsgLineSlices            [][]string
 	MessageSpans             []MessageLineSpan
 	MsgLineMetas             map[int]CachedMsgMetas
 	MediaSpans               []MediaLineSpan
 	ThinkingLineCount        int
+	LastRenderedWidth        int
+	LastStreamingTailStart   int
+	ViewportDirty            bool
+	DirtyFromMsg             int
 	Selection                TextSelection
 	AutoScroll               bool
 	QueuedPrompts            []string
@@ -102,16 +113,19 @@ func NewChat(initialInput string) ChatModel {
 	ta.FocusedStyle.CursorLine = lipgloss.NewStyle()
 
 	return ChatModel{
-		TextArea:            ta,
-		Viewport:            viewport.New(80, 20),
-		Spinner:             s,
-		SessionSubs:         make(map[string]<-chan types.SessionEvent),
-		IsFetchingModels:    true,
-		MessageLineOffsets:  make(map[int]int),
-		EditingMessageIndex: -1,
-		ToolRenderCache:     make(map[ToolCacheKey]string),
-		RenderCache:         make(map[int]markdown.CachedRender),
-		AutoSubmitPending:   initialInput != "",
-		AutoScroll:          true,
+		TextArea:               ta,
+		Viewport:               NewChatViewport(80, 20),
+		Spinner:                s,
+		SessionSubs:            make(map[string]<-chan types.SessionEvent),
+		IsFetchingModels:       true,
+		MessageLineOffsets:     make(map[int]int),
+		EditingMessageIndex:    -1,
+		ToolRenderCache:        make(map[ToolCacheKey]string),
+		RenderCache:            make(map[int]markdown.CachedRender),
+		PendingMdRenders:       make(map[int]mdPendingKey),
+		PendingToolRenders:     make(map[ToolCacheKey]struct{}),
+		LastStreamingTailStart: -1,
+		AutoSubmitPending:      initialInput != "",
+		AutoScroll:             true,
 	}
 }

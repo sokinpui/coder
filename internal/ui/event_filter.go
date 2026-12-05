@@ -246,7 +246,7 @@ func canScrollMouse(tm tea.Model, msg tea.MouseMsg) bool {
 		if msg.Button == tea.MouseButtonWheelUp {
 			return main.Chat.Viewport.YOffset > 0
 		}
-		return !main.Chat.Viewport.AtBottom()
+		return main.Chat.ViewportDirty || !main.Chat.Viewport.AtBottom()
 
 	case overlayQuickView:
 		if main.QuickView == nil {

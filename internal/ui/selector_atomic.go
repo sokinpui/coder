@@ -38,8 +38,11 @@ func (m Model) openAtomicMsgModeWithAction(action atomicMsgAction) (Model, tea.C
 		return m, clearStatusBarCmd()
 	}
 
+	if m.Chat.ViewportDirty {
+		_ = (&m).flushDirtyViewport()
+	}
 	if len(m.Chat.MessageLineOffsets) == 0 || len(m.Chat.RenderedLines) == 0 {
-		_ = (&m).renderConversation()
+		(&m).syncViewport(0)
 	}
 
 	messages := m.Session.GetMessages()
@@ -132,9 +135,9 @@ func (m Model) openAtomicMsgModeWithAction(action atomicMsgAction) (Model, tea.C
 				mod.ActiveOverlay = overlayNone
 				if mod.shouldFocusTextArea() {
 					mod.Chat.TextArea.Focus()
-					return mod, textarea.Blink
+					return mod, tea.Batch(textarea.Blink, mod.renderUncachedVisibleCmd())
 				}
-				return mod, nil
+				return mod, mod.renderUncachedVisibleCmd()
 			}
 		},
 		OnCursorChange: func(mod Model, current *SelectorItem) Model {
@@ -150,9 +153,9 @@ func (m Model) openAtomicMsgModeWithAction(action atomicMsgAction) (Model, tea.C
 			mod.Selector.IsSelecting = false
 			if mod.shouldFocusTextArea() {
 				mod.Chat.TextArea.Focus()
-				return mod, textarea.Blink
+				return mod, tea.Batch(textarea.Blink, mod.renderUncachedVisibleCmd())
 			}
-			return mod, nil
+			return mod, mod.renderUncachedVisibleCmd()
 		},
 		KeyHandler: func(mod Model, keyMsg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			return mod.handleAtomicMsgKey(keyMsg)
@@ -215,14 +218,15 @@ func (m Model) handleAtomicMsgKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 
 	case "ctrl+d":
+		flushCmd := m.flushDirtyViewportIfNearBottom(max(1, m.Chat.Viewport.Height/2))
 		m.Chat.Viewport.HalfPageDown()
 		m.Chat.AutoScroll = m.Chat.Viewport.AtBottom()
-		return m, nil, true
+		return m, tea.Batch(flushCmd, m.renderUncachedVisibleCmd()), true
 
 	case "ctrl+u":
 		m.Chat.AutoScroll = false
 		m.Chat.Viewport.HalfPageUp()
-		return m, nil, true
+		return m, m.renderUncachedVisibleCmd(), true
 
 	case "a":
 		if !m.Session.Capabilities().Has(engine.CapITF) {
@@ -269,7 +273,7 @@ func (m Model) handleAtomicMsgKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		if m.shouldFocusTextArea() {
 			m.Chat.TextArea.Focus()
 		}
-		m.Chat.Viewport.SetContent(m.renderConversation())
+		m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-2))
 		m.Chat.Viewport.GotoBottom()
 		return m, textarea.Blink, true
 
@@ -359,7 +363,7 @@ func (m Model) handleAtomicMsgKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		if m.shouldFocusTextArea() {
 			m.Chat.TextArea.Focus()
 		}
-		m.Chat.Viewport.SetContent(m.renderConversation())
+		m.syncViewport(0)
 		return m, tea.Batch(clearStatusBarCmd(), textarea.Blink, m.updateTokenCountCmd()), true
 
 	case "b":
@@ -471,7 +475,7 @@ func (m Model) branchFromMessage(currIdx int) (tea.Model, tea.Cmd) {
 	sort.Strings(m.AvailableCommands)
 	m.StatusBarMessage = "Branched to a new session."
 	m.Chat.LastInteractionFailed = false
-	m.Chat.Viewport.SetContent(m.renderConversation())
+	m.syncViewport(0)
 	m.Chat.Viewport.GotoBottom()
 	m = m.updateLayout()
 	if m.shouldFocusTextArea() {

@@ -63,8 +63,8 @@ func (r *ReadToolRenderer) RenderResult(output string, callID string, viewportWi
 		return fmt.Sprintf("↳ %s %s", ToolSuccessStyle.Render("✓"), ToolResultStyle.Render("0 lines read"))
 	}
 
-	lines := strings.Split(strings.TrimRight(output, "\r\n"), "\n")
-	lineCount := len(lines)
+	trimmedOutput := strings.TrimRight(output, "\r\n")
+	lineCount := strings.Count(trimmedOutput, "\n") + 1
 	msg := fmt.Sprintf("%d lines read", lineCount)
 	if lineCount == 1 {
 		msg = "1 line read"

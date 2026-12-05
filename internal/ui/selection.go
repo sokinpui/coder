@@ -90,12 +90,13 @@ func (m Model) handleWheelScroll(lines int) (tea.Model, tea.Cmd) {
 		if m.Chat.Selection.Active {
 			(&m).ensureVisibleSelectionMetas()
 		}
-		return m, m.renderUncachedVisibleMediaCmd()
+		return m, m.renderUncachedVisibleCmd()
 	}
 
+	flushCmd := m.flushDirtyViewportIfNearBottom(lines)
 	if m.Chat.Viewport.AtBottom() {
 		m.Chat.AutoScroll = true
-		return m, nil
+		return m, flushCmd
 	}
 	m.Chat.Viewport.LineDown(lines)
 	if m.Chat.Viewport.AtBottom() {
@@ -104,7 +105,7 @@ func (m Model) handleWheelScroll(lines int) (tea.Model, tea.Cmd) {
 	if m.Chat.Selection.Active {
 		(&m).ensureVisibleSelectionMetas()
 	}
-	return m, m.renderUncachedVisibleMediaCmd()
+	return m, tea.Batch(flushCmd, m.renderUncachedVisibleCmd())
 }
 
 func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
@@ -154,7 +155,7 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if len(m.Chat.RenderedLines) == 0 {
-		_ = (&m).renderConversation()
+		(&m).syncViewport(0)
 	}
 
 	switch msg.Action {
@@ -173,6 +174,7 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 
 		m.Chat.AutoScroll = false
+		flushCmd := (&m).flushDirtyViewportIfNearBottom(0)
 		absRow := m.Chat.Viewport.YOffset + msg.Y
 		col := max(0, msg.X)
 		m.Chat.Selection = TextSelection{
@@ -182,17 +184,19 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			End:      SelectionPoint{Row: absRow, Col: col},
 		}
 		(&m).ensureLineMetasForRange(absRow, absRow, false)
-		return m, nil
+		return m, flushCmd
 
 	case tea.MouseActionMotion:
 		if !m.Chat.Selection.Dragging {
 			return m, nil
 		}
 
+		var flushCmd tea.Cmd
 		prevYOffset := m.Chat.Viewport.YOffset
 		if msg.Y <= 0 {
 			m.Chat.Viewport.LineUp(1)
 		} else if msg.Y >= m.Chat.Viewport.Height-1 {
+			flushCmd = (&m).flushDirtyViewportIfNearBottom(1)
 			m.Chat.Viewport.LineDown(1)
 		}
 
@@ -201,12 +205,15 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		col := max(0, msg.X)
 
 		if absRow == m.Chat.Selection.End.Row && col == m.Chat.Selection.End.Col && m.Chat.Viewport.YOffset == prevYOffset {
-			return m, nil
+			return m, flushCmd
 		}
 
 		m.Chat.Selection.End = SelectionPoint{Row: absRow, Col: col}
 		(&m).ensureVisibleSelectionMetas()
-		return m, nil
+		if m.Chat.Viewport.YOffset != prevYOffset {
+			return m, tea.Batch(flushCmd, m.renderUncachedVisibleCmd())
+		}
+		return m, flushCmd
 
 	case tea.MouseActionRelease:
 		if !m.Chat.Selection.Dragging {

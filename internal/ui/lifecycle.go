@@ -42,8 +42,34 @@ func (m Model) updateComponents(msg tea.Msg) (Model, tea.Cmd) {
 			cmds = append(cmds, cmd)
 		}
 	} else {
+		oldY := m.Chat.Viewport.YOffset
+		key, isKey := msg.(tea.KeyMsg)
+		if isKey && m.Chat.ViewportDirty {
+			if key.Type == tea.KeyEnd {
+				if flushCmd := m.flushDirtyViewport(); flushCmd != nil {
+					cmds = append(cmds, flushCmd)
+				}
+			} else if isViewportScrollDownKey(key) {
+				if flushCmd := m.flushDirtyViewportIfNearBottom(max(1, m.Chat.Viewport.Height)); flushCmd != nil {
+					cmds = append(cmds, flushCmd)
+				}
+			}
+		}
 		m.Chat.Viewport, cmd = m.Chat.Viewport.Update(msg)
 		cmds = append(cmds, cmd)
+		if isKey {
+			if m.Chat.Viewport.YOffset < oldY {
+				m.Chat.AutoScroll = false
+			} else if isViewportScrollDownKey(key) && m.Chat.Viewport.AtBottom() {
+				m.Chat.AutoScroll = true
+			}
+		}
+		if m.Chat.Viewport.YOffset != oldY {
+			if m.Chat.Selection.Active {
+				(&m).ensureVisibleSelectionMetas()
+			}
+			cmds = append(cmds, m.renderUncachedVisibleCmd())
+		}
 	}
 
 	return m, tea.Batch(cmds...)
@@ -101,6 +127,9 @@ func (m Model) updateLayout() Model {
 
 	m.Chat.Viewport.Height = max(0, m.Height-newHeight-lipgloss.Height(m.StatusView())-TextAreaContainerStyle.GetVerticalFrameSize())
 	if oldHeight != newHeight && wasAtBottom {
+		if m.Chat.ViewportDirty {
+			_ = m.flushDirtyViewport()
+		}
 		m.Chat.Viewport.GotoBottom()
 		m.Chat.AutoScroll = true
 	}

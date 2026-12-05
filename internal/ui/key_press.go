@@ -55,8 +55,9 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		if m.Chat.Selection.Active {
 			(&m).ensureVisibleSelectionMetas()
 		}
-		return m, m.renderUncachedVisibleMediaCmd(), true
+		return m, m.renderUncachedVisibleCmd(), true
 	case km.ScrollDown:
+		flushCmd := m.flushDirtyViewportIfNearBottom(max(1, m.Chat.Viewport.Height/2))
 		m.Chat.Viewport.HalfPageDown()
 		if m.Chat.Viewport.AtBottom() {
 			m.Chat.AutoScroll = true
@@ -64,7 +65,7 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		if m.Chat.Selection.Active {
 			(&m).ensureVisibleSelectionMetas()
 		}
-		return m, m.renderUncachedVisibleMediaCmd(), true
+		return m, tea.Batch(flushCmd, m.renderUncachedVisibleCmd()), true
 	}
 
 	if keyStr == "ctrl+t" && m.Session.Capabilities().Has(engine.CapToolToggle) {
@@ -88,7 +89,7 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			m.ToolMode = ToolViewCompact
 		}
 		m.Chat.ToolRenderCache = make(map[ToolCacheKey]string)
-		m.Chat.Viewport.SetContent(m.renderConversation())
+		m.syncViewport(0)
 
 		totalLines := len(m.Chat.RenderedLines)
 		maxOffset := max(0, totalLines-m.Chat.Viewport.Height)
@@ -463,7 +464,7 @@ func (m Model) closeConfirmOverlay() (Model, tea.Cmd) {
 		return m, textarea.Blink
 	}
 	m.ActiveOverlay = overlayNone
-	m.Chat.Viewport.SetContent(m.renderConversation())
+	m.syncViewportFromDirty(m.streamingTailIndex(m.Session))
 	if m.shouldFocusTextArea() {
 		m.Chat.TextArea.Focus()
 		return m, textarea.Blink
