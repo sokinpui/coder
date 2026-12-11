@@ -34,7 +34,7 @@ type CommandPaletteModel struct {
 
 func NewCommandPalette() CommandPaletteModel {
 	ti := textinput.New()
-	ti.Placeholder = "Type a command (e.g. /model, /btw ..., @file, !cmd)..."
+	ti.Placeholder = "Type a command (e.g. model, btw ..., @file, !cmd)..."
 	ti.Prompt = "> "
 	ti.CharLimit = 0
 	styles := ti.Styles()
@@ -67,7 +67,10 @@ func (cp *CommandPaletteModel) updateSuggestions(m Model) {
 	trimmedLeft := strings.TrimLeft(raw, " \t")
 
 	if cmdName, argPrefix, _, isArg := parsePaletteCommandArg(trimmedLeft); isArg {
-		suggestions := m.Session.GetCommandSuggestions(cmdName, argPrefix)
+		var suggestions []string
+		if m.Session != nil {
+			suggestions = m.Session.GetCommandSuggestions(cmdName, argPrefix)
+		}
 		filtered := filterPaletteArgs(suggestions, argPrefix)
 		cp.Items = make([]CommandPaletteItem, 0, len(filtered))
 		for _, s := range filtered {
@@ -86,7 +89,7 @@ func (cp *CommandPaletteModel) updateSuggestions(m Model) {
 	for _, cmd := range filteredCmds {
 		cp.Items = append(cp.Items, CommandPaletteItem{
 			Name:        cmd,
-			Display:     "/" + cmd,
+			Display:     cmd,
 			Description: m.CommandDescriptions[cmd],
 			IsArg:       false,
 		})
@@ -103,7 +106,11 @@ func parsePaletteCommandArg(trimmedLeft string) (cmdName, argPrefix, replacePref
 	if !strings.ContainsAny(trimmedLeft, " \t") {
 		return "", "", "", false
 	}
-	return commands.ActiveCommandArg("/" + trimmedLeft)
+	cmdName, argPrefix, replacePrefix, ok = commands.ActiveCommandArg("/" + trimmedLeft)
+	if ok {
+		replacePrefix = strings.TrimPrefix(replacePrefix, "/")
+	}
+	return cmdName, argPrefix, replacePrefix, ok
 }
 
 func filterPaletteCommands(available []string, descriptions map[string]string, query string) []string {
@@ -195,7 +202,7 @@ func (cp *CommandPaletteModel) applyTabCompletion(m Model) {
 
 	item := cp.Items[cp.Cursor]
 	if !item.IsArg {
-		cp.Input.SetValue("/" + item.Name + " ")
+		cp.Input.SetValue(item.Name + " ")
 		cp.Input.CursorEnd()
 		cp.updateSuggestions(m)
 		return
