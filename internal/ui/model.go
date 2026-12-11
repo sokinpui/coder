@@ -93,6 +93,7 @@ func (m *Model) ClearCache() {
 	m.Chat.ToolRenderCache = make(map[ToolCacheKey]string)
 	m.Chat.PendingMdRenders = make(map[int]mdPendingKey)
 	m.Chat.PendingToolRenders = make(map[ToolCacheKey]struct{})
+	m.Chat.UncachedIndices = nil
 	m.Chat.MsgLineSlices = nil
 	m.Chat.RenderedLines = nil
 	m.Chat.MessageSpans = nil
@@ -132,6 +133,7 @@ func (m *Model) RemapCacheOnDelete(deletedIndices []int, totalOld int) {
 	}
 	m.Chat.RenderCache = newRenderCache
 	m.Chat.MsgLineSlices = nil
+	m.Chat.UncachedIndices = nil
 	clear(m.Chat.PendingMdRenders)
 	clear(m.Chat.PendingToolRenders)
 }
@@ -179,6 +181,9 @@ func (m Model) renderUncachedVisibleCmd() tea.Cmd {
 	if m.Session == nil {
 		return nil
 	}
+	if m.Chat.RenderedLines != nil && len(m.Chat.UncachedIndices) == 0 {
+		return nil
+	}
 	messages := m.Session.GetMessages()
 	width := m.Chat.Viewport.Width
 	startIdx, endIdx := visibleMessageIndexRange(
@@ -189,6 +194,9 @@ func (m Model) renderUncachedVisibleCmd() tea.Cmd {
 		m.Chat.Viewport.Height,
 		m.Chat.AutoScroll,
 	)
+	if m.Chat.RenderedLines != nil && !hasUncachedInRange(m.Chat.UncachedIndices, startIdx, endIdx) {
+		return nil
+	}
 	mdCmd := renderUncachedMessagesCmd(
 		m.Session.GetID(),
 		messages,
@@ -212,6 +220,15 @@ func (m Model) renderUncachedVisibleCmd() tea.Cmd {
 	)
 	mediaCmd := m.renderUncachedVisibleMediaCmd()
 	return tea.Batch(mdCmd, toolCmd, mediaCmd)
+}
+
+func hasUncachedInRange(uncached map[int]struct{}, startIdx, endIdx int) bool {
+	for idx := range uncached {
+		if idx >= startIdx && idx < endIdx {
+			return true
+		}
+	}
+	return false
 }
 
 func (m Model) renderUncachedMediaCmd() tea.Cmd {

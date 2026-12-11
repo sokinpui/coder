@@ -86,6 +86,7 @@ coder --config -g         # 在 $EDITOR 中编辑全局配置 (~/.config/coder/c
 
 ```yaml
 pdf_mode: native # "native"（默认，原生文档直传）或 "image"（渲染为分页图片）
+fps: 60          # TUI 渲染与滚动帧率（1-120，默认：60）
 
 coder:
   modelcode: aisrp/gemini-flash-latest

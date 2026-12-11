@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sokinpui/coder/internal/config"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -23,10 +24,11 @@ func CleanSGRLeakedText(s string) string {
 	return sgrFragmentRegex.ReplaceAllString(s, "")
 }
 
-const wheelThrottleInterval = 42 * time.Millisecond
+const defaultWheelThrottleInterval = time.Second / config.DefaultFPS
 
 type scrollCoalescer struct {
 	mu         sync.Mutex
+	interval   time.Duration
 	accumDelta int
 	lastX      int
 	lastY      int
@@ -45,8 +47,21 @@ type sgrSequenceFilter struct {
 	lastMotionY   int
 }
 
-func newSGRSequenceFilter() *sgrSequenceFilter {
-	return &sgrSequenceFilter{}
+func scrollIntervalForFPS(fps int) time.Duration {
+	normalized := config.NormalizeFPS(fps)
+	interval := time.Second / time.Duration(normalized)
+	if interval < time.Millisecond {
+		return time.Millisecond
+	}
+	return interval
+}
+
+func newSGRSequenceFilter(fps int) *sgrSequenceFilter {
+	interval := scrollIntervalForFPS(fps)
+	return &sgrSequenceFilter{
+		wheel:     scrollCoalescer{interval: interval},
+		keyScroll: scrollCoalescer{interval: interval},
+	}
 }
 
 func (filter *sgrSequenceFilter) SetSender(sender func(tea.Msg)) {
@@ -173,9 +188,9 @@ func (filter *sgrSequenceFilter) handleMouse(tm tea.Model, mouseMsg tea.MouseMsg
 		return nil
 	}
 
-	step := 2
+	step := 1
 	if wheelMsg.Button == tea.MouseWheelUp {
-		step = -2
+		step = -1
 	}
 
 	return filter.wheel.coalesce(step, wheelMsg.X, wheelMsg.Y, filter.getSender(), func(lines, x, y int) tea.Msg {
@@ -219,6 +234,11 @@ func (c *scrollCoalescer) coalesce(step, x, y int, sender func(tea.Msg), buildMs
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	interval := c.interval
+	if interval <= 0 {
+		interval = defaultWheelThrottleInterval
+	}
+
 	now := time.Now()
 	if c.accumDelta != 0 && (c.accumDelta > 0) != (step > 0) {
 		c.clearTimerLocked()
@@ -228,7 +248,7 @@ func (c *scrollCoalescer) coalesce(step, x, y int, sender func(tea.Msg), buildMs
 	c.lastX = x
 	c.lastY = y
 
-	if now.Sub(c.lastFlush) >= wheelThrottleInterval {
+	if now.Sub(c.lastFlush) >= interval {
 		c.clearTimerLocked()
 		total := c.accumDelta + step
 		c.accumDelta = 0
@@ -238,7 +258,7 @@ func (c *scrollCoalescer) coalesce(step, x, y int, sender func(tea.Msg), buildMs
 
 	c.accumDelta += step
 	if c.flushTimer == nil && sender != nil {
-		remaining := max(time.Millisecond, wheelThrottleInterval-now.Sub(c.lastFlush))
+		remaining := max(time.Millisecond, interval-now.Sub(c.lastFlush))
 		c.flushTimer = time.AfterFunc(remaining, func() {
 			c.mu.Lock()
 			if c.accumDelta == 0 {

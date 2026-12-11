@@ -76,6 +76,7 @@ type ChatModel struct {
 	RenderCache              map[int]markdown.CachedRender
 	PendingMdRenders         map[int]mdPendingKey
 	PendingToolRenders       map[ToolCacheKey]struct{}
+	UncachedIndices          map[int]struct{}
 	StateStartTime           time.Time
 	AutoSubmitPending        bool
 	IsPastingImage           bool

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/sokinpui/coder/internal/config"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/pkg/pti"
 )
@@ -12,6 +13,11 @@ func Start(sess engine.EngineSession, prompt string) error {
 	mainModel, err := NewModel(sess, prompt)
 	if err != nil {
 		return fmt.Errorf("error creating model: %w", err)
+	}
+
+	fps := config.DefaultFPS
+	if sess != nil && sess.GetConfig() != nil {
+		fps = config.NormalizeFPS(sess.GetConfig().FPS)
 	}
 
 	manager := NewManager(&mainModel)
@@ -24,10 +30,11 @@ func Start(sess engine.EngineSession, prompt string) error {
 		&PaletteOverlay{},
 	}
 
-	filter := newSGRSequenceFilter()
+	filter := newSGRSequenceFilter(fps)
 	p := tea.NewProgram(
 		manager,
 		tea.WithFilter(filter.Filter),
+		tea.WithFPS(fps),
 	)
 	filter.SetSender(p.Send)
 

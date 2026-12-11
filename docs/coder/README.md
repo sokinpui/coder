@@ -86,6 +86,7 @@ Coder is configured via `config.yaml` located globally at `~/.config/coder/confi
 
 ```yaml
 pdf_mode: native # "native" (default, attach PDF directly) or "image" (render pages as images)
+fps: 60          # TUI render & scroll frame rate (1-120, default: 60)
 
 coder:
   modelcode: aisrp/gemini-flash-latest

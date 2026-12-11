@@ -14,6 +14,8 @@ import (
 const (
 	PDFModeNative = "native"
 	PDFModeImage  = "image"
+	DefaultFPS    = 60
+	MaxFPS        = 120
 )
 
 type Context struct {
@@ -123,6 +125,7 @@ type Config struct {
 	Clipboard       Clipboard `mapstructure:"clipboard" yaml:"clipboard"`
 	KittyImage      bool      `mapstructure:"kitty_image" yaml:"kitty_image"`
 	PDFMode         string    `mapstructure:"pdf_mode" yaml:"pdf_mode"`
+	FPS             int       `mapstructure:"fps" yaml:"fps"`
 	AvailableModels []string  `mapstructure:"-" yaml:"-"`
 }
 
@@ -190,6 +193,7 @@ func DefaultConfig() Config {
 		},
 		KittyImage: true,
 		PDFMode:    PDFModeNative,
+		FPS:        DefaultFPS,
 	}
 }
 
@@ -200,6 +204,16 @@ func NormalizePDFMode(mode string) string {
 	default:
 		return PDFModeNative
 	}
+}
+
+func NormalizeFPS(fps int) int {
+	if fps <= 0 {
+		return DefaultFPS
+	}
+	if fps > MaxFPS {
+		return MaxFPS
+	}
+	return fps
 }
 
 func DefaultTemplate() ([]byte, error) {
@@ -215,7 +229,8 @@ func DefaultTemplate() ([]byte, error) {
 			strings.HasPrefix(line, "agent:") ||
 			strings.HasPrefix(line, "clipboard:") ||
 			strings.HasPrefix(line, "kitty_image:") ||
-			strings.HasPrefix(line, "pdf_mode:") {
+			strings.HasPrefix(line, "pdf_mode:") ||
+			strings.HasPrefix(line, "fps:") {
 			sb.WriteByte('\n')
 		}
 		sb.WriteString("# ")
@@ -272,6 +287,7 @@ func Load() (*Config, error) {
 		cfg.Agent.MaxIterations = 50
 	}
 	cfg.PDFMode = NormalizePDFMode(cfg.PDFMode)
+	cfg.FPS = NormalizeFPS(cfg.FPS)
 	cfg.Server.APIKey = os.Getenv("CODER_API_KEY")
 
 	if !strings.HasPrefix(cfg.Server.URL, "http") {

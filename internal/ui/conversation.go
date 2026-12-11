@@ -10,61 +10,68 @@ import (
 	"github.com/sokinpui/coder/internal/ui/markdown"
 )
 
-func (m Model) getAIMessageLines(msg types.Message, idx, total, viewportWidth int, allowToolCache bool) []string {
+func (m Model) getAIMessageLines(msg types.Message, idx, total, viewportWidth int, allowToolCache bool) ([]string, bool) {
+	uncached := false
 	var lines []string
 	if len(msg.ToolCalls) > 0 {
-		tcPart := m.renderToolCalls(msg.ToolCalls, viewportWidth, allowToolCache)
+		tcPart, tcUncached := m.renderToolCalls(msg.ToolCalls, viewportWidth, allowToolCache)
+		if tcUncached {
+			uncached = true
+		}
 		if tcPart != "" {
 			lines = append(lines, strings.Split(tcPart, "\n")...)
 		}
 	}
 
 	if msg.Content == "" {
-		return lines
+		return lines, uncached
 	}
 
 	cache, isCached := m.Chat.RenderCache[idx]
 	if isCached && cache.Width == viewportWidth {
-		return append(lines, cache.Lines...)
+		return append(lines, cache.Lines...), uncached
 	}
 
-	return append(lines, strings.Split(msg.Content, "\n")...)
+	if !m.Chat.IsStreaming || idx != total-1 {
+		uncached = true
+	}
+	return append(lines, strings.Split(msg.Content, "\n")...), uncached
 }
 
-func (m Model) getMessageLines(msg types.Message, idx, total, viewportWidth int, allowToolCache bool, toolNames map[string]string) []string {
+func (m Model) getMessageLines(msg types.Message, idx, total, viewportWidth int, allowToolCache bool, toolNames map[string]string) ([]string, bool) {
 	if msg.Type == types.AIMessage {
 		return m.getAIMessageLines(msg, idx, total, viewportWidth, allowToolCache)
 	}
 
 	if msg.Type == types.ToolCallMessage {
 		if len(msg.ToolCalls) > 0 {
-			rendered := m.renderToolCalls(msg.ToolCalls, viewportWidth, allowToolCache)
+			rendered, uncached := m.renderToolCalls(msg.ToolCalls, viewportWidth, allowToolCache)
 			if rendered == "" {
-				return nil
+				return nil, uncached
 			}
 			normalized := strings.ReplaceAll(rendered, "\r\n", "\n")
-			return strings.Split(normalized, "\n")
+			return strings.Split(normalized, "\n"), uncached
 		}
 		if msg.Content == "" {
-			return nil
+			return nil, false
 		}
 		normalized := strings.ReplaceAll(ToolCallStyle.Render("⚡ "+msg.Content), "\r\n", "\n")
-		return strings.Split(normalized, "\n")
+		return strings.Split(normalized, "\n"), false
 	}
 
 	if msg.Type == types.ToolResultMessage {
-		rendered := m.getOrRenderToolResult(msg, toolNames, viewportWidth, allowToolCache)
+		rendered, uncached := m.getOrRenderToolResult(msg, toolNames, viewportWidth, allowToolCache)
 		if rendered == "" {
-			return nil
+			return nil, uncached
 		}
 		normalized := strings.ReplaceAll(rendered, "\r\n", "\n")
-		return strings.Split(normalized, "\n")
+		return strings.Split(normalized, "\n"), uncached
 	}
 
 	if msg.Type == types.CompactedSummaryMessage {
 		rendered := RenderCompactedSummaryMessage(msg, viewportWidth)
 		normalized := strings.ReplaceAll(rendered, "\r\n", "\n")
-		return strings.Split(normalized, "\n")
+		return strings.Split(normalized, "\n"), false
 	}
 
 	if m.KittyImage && (msg.Type == types.ImageMessage || msg.Type == types.PDFMessage) {
@@ -72,19 +79,19 @@ func (m Model) getMessageLines(msg types.Message, idx, total, viewportWidth int,
 		if key != "" && !IsKittyImageCached(key) {
 			rendered := RenderMessage(msg, viewportWidth, nil, false)
 			if rendered == "" {
-				return nil
+				return nil, true
 			}
-			return strings.Split(strings.ReplaceAll(rendered, "\r\n", "\n"), "\n")
+			return strings.Split(strings.ReplaceAll(rendered, "\r\n", "\n"), "\n"), true
 		}
 	}
 
 	if cache, ok := m.Chat.RenderCache[idx]; ok && cache.Content == msg.Content && cache.Width == viewportWidth {
-		return cache.Lines
+		return cache.Lines, false
 	}
 
 	rendered := m.renderMessage(msg, viewportWidth, allowToolCache)
 	if rendered == "" {
-		return nil
+		return nil, false
 	}
 	normalized := strings.ReplaceAll(rendered, "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
@@ -93,7 +100,7 @@ func (m Model) getMessageLines(msg types.Message, idx, total, viewportWidth int,
 		Content: msg.Content,
 		Width:   viewportWidth,
 	}
-	return lines
+	return lines, false
 }
 
 func (m *Model) renderConversationFrom(fromIdx int) {
@@ -137,11 +144,13 @@ func (m *Model) renderConversationFrom(fromIdx int) {
 		mediaSpans         []MediaLineSpan
 		messageLineOffsets map[int]int
 		msgLineSlices      [][]string
+		uncachedIndices    map[int]struct{}
 		currentLine        int
 	)
 
 	if fromIdx == 0 {
 		messageLineOffsets = make(map[int]int, total)
+		uncachedIndices = make(map[int]struct{})
 		msgLineSlices = make([][]string, total)
 		m.Chat.MsgLineMetas = nil
 	} else {
@@ -171,6 +180,17 @@ func (m *Model) renderConversationFrom(fromIdx int) {
 			}
 		}
 
+		uncachedIndices = m.Chat.UncachedIndices
+		if uncachedIndices == nil {
+			uncachedIndices = make(map[int]struct{})
+		} else {
+			for k := range uncachedIndices {
+				if k >= fromIdx {
+					delete(uncachedIndices, k)
+				}
+			}
+		}
+
 		if m.Chat.MsgLineMetas != nil {
 			for k := range m.Chat.MsgLineMetas {
 				if k >= fromIdx {
@@ -195,13 +215,17 @@ func (m *Model) renderConversationFrom(fromIdx int) {
 	for i := fromIdx; i < total; i++ {
 		msg := messages[i]
 		messageLineOffsets[i] = currentLine
-		lines := m.getMessageLines(msg, i, total, viewportWidth, i < streamingTailStart, toolNames)
+		lines, uncached := m.getMessageLines(msg, i, total, viewportWidth, i < streamingTailStart, toolNames)
+		if uncached {
+			uncachedIndices[i] = struct{}{}
+		}
 		if len(lines) == 0 {
 			continue
 		}
 
 		expanded := make([]string, len(lines))
 		for j, l := range lines {
+			l = strings.TrimRight(l, "\r")
 			if strings.Contains(l, "\t") {
 				expanded[j] = markdown.ExpandTabs(l, 4)
 			} else {
@@ -241,6 +265,7 @@ func (m *Model) renderConversationFrom(fromIdx int) {
 	m.Chat.LastRenderedWidth = viewportWidth
 	m.Chat.MsgLineSlices = msgLineSlices
 	m.Chat.MessageLineOffsets = messageLineOffsets
+	m.Chat.UncachedIndices = uncachedIndices
 	m.Chat.MessageSpans = spans
 	m.Chat.MediaSpans = mediaSpans
 	m.Chat.RenderedLines = allLines
@@ -266,10 +291,12 @@ func (m Model) renderThinkingLine() string {
 
 func (m Model) renderMessage(msg types.Message, viewportWidth int, allowToolCache bool) string {
 	if msg.Type == types.ToolCallMessage {
-		return m.renderToolCalls(msg.ToolCalls, viewportWidth, allowToolCache)
+		rendered, _ := m.renderToolCalls(msg.ToolCalls, viewportWidth, allowToolCache)
+		return rendered
 	}
 	if msg.Type == types.ToolResultMessage {
-		return m.getOrRenderToolResult(msg, nil, viewportWidth, allowToolCache)
+		rendered, _ := m.getOrRenderToolResult(msg, nil, viewportWidth, allowToolCache)
+		return rendered
 	}
 	if m.KittyImage && msg.Type == types.ImageMessage {
 		if rendered, ok := RenderKittyImageMessageCached(msg, viewportWidth); ok {
@@ -286,22 +313,27 @@ func (m Model) renderMessage(msg types.Message, viewportWidth int, allowToolCach
 	return RenderMessage(msg, viewportWidth, nil, m.KittyImage)
 }
 
-func (m Model) renderToolCalls(toolCalls []types.ToolCall, width int, allowCache bool) string {
+func (m Model) renderToolCalls(toolCalls []types.ToolCall, width int, allowCache bool) (string, bool) {
 	if len(toolCalls) == 0 {
-		return ""
+		return "", false
 	}
 	lines := make([]string, 0, len(toolCalls))
+	uncached := false
 	for _, tc := range toolCalls {
-		lines = append(lines, m.getOrRenderToolCall(tc, width, allowCache))
+		rendered, miss := m.getOrRenderToolCall(tc, width, allowCache)
+		if miss {
+			uncached = true
+		}
+		lines = append(lines, rendered)
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "\n"), uncached
 }
 
 const maxToolRenderCacheEntries = 2000
 
-func (m Model) getOrRenderToolCall(tc types.ToolCall, width int, allowCache bool) string {
+func (m Model) getOrRenderToolCall(tc types.ToolCall, width int, allowCache bool) (string, bool) {
 	if !allowCache {
-		return RenderToolCall(tc, m.ToolMode, width)
+		return RenderToolCall(tc, m.ToolMode, width), false
 	}
 	key := ToolCacheKey{
 		ID:    ToolCallKeyID(tc),
@@ -309,20 +341,20 @@ func (m Model) getOrRenderToolCall(tc types.ToolCall, width int, allowCache bool
 		Width: width,
 	}
 	if cached, ok := m.Chat.ToolRenderCache[key]; ok {
-		return cached
+		return cached, false
 	}
 	if m.ToolMode == ToolViewFull {
-		return RenderToolCall(tc, ToolViewCompact, width)
+		return RenderToolCall(tc, ToolViewCompact, width), true
 	}
 	rendered := RenderToolCall(tc, m.ToolMode, width)
 	if len(m.Chat.ToolRenderCache) >= maxToolRenderCacheEntries {
 		clear(m.Chat.ToolRenderCache)
 	}
 	m.Chat.ToolRenderCache[key] = rendered
-	return rendered
+	return rendered, false
 }
 
-func (m Model) getOrRenderToolResult(msg types.Message, toolNames map[string]string, width int, allowCache bool) string {
+func (m Model) getOrRenderToolResult(msg types.Message, toolNames map[string]string, width int, allowCache bool) (string, bool) {
 	var toolName string
 	if toolNames != nil {
 		toolName = toolNames[msg.ToolCallID]
@@ -330,7 +362,7 @@ func (m Model) getOrRenderToolResult(msg types.Message, toolNames map[string]str
 		toolName = m.getToolNameForCallID(msg.ToolCallID)
 	}
 	if !allowCache {
-		return RenderToolResult(msg.Content, msg.ToolCallID, toolName, m.ToolMode, width)
+		return RenderToolResult(msg.Content, msg.ToolCallID, toolName, m.ToolMode, width), false
 	}
 	key := ToolCacheKey{
 		ID:    ToolResultKeyID(msg.ToolCallID, toolName, msg.Content),
@@ -338,17 +370,17 @@ func (m Model) getOrRenderToolResult(msg types.Message, toolNames map[string]str
 		Width: width,
 	}
 	if cached, ok := m.Chat.ToolRenderCache[key]; ok {
-		return cached
+		return cached, false
 	}
 	if m.ToolMode == ToolViewFull {
-		return RenderToolResult(msg.Content, msg.ToolCallID, toolName, ToolViewCompact, width)
+		return RenderToolResult(msg.Content, msg.ToolCallID, toolName, ToolViewCompact, width), true
 	}
 	rendered := RenderToolResult(msg.Content, msg.ToolCallID, toolName, m.ToolMode, width)
 	if len(m.Chat.ToolRenderCache) >= maxToolRenderCacheEntries {
 		clear(m.Chat.ToolRenderCache)
 	}
 	m.Chat.ToolRenderCache[key] = rendered
-	return rendered
+	return rendered, false
 }
 
 func buildToolNameMap(messages []types.Message) map[string]string {

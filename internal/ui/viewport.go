@@ -121,13 +121,14 @@ func (v ChatViewport) View() string {
 	end := min(total, start+v.Height)
 
 	var b strings.Builder
+	b.Grow(v.Height * max(1, v.Width))
 	for i := range v.Height {
 		if i > 0 {
 			b.WriteByte('\n')
 		}
 		r := start + i
 		if r < end {
-			b.WriteString(strings.TrimRight(v.lines[r], "\r"))
+			b.WriteString(v.lines[r])
 		}
 	}
 	return b.String()

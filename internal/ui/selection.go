@@ -114,10 +114,10 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		switch mEv := msg.(type) {
 		case tea.MouseWheelMsg:
 			if mEv.Button == tea.MouseWheelUp {
-				return m.handleWheelScroll(-2)
+				return m.handleWheelScroll(-1)
 			}
 			if mEv.Button == tea.MouseWheelDown {
-				return m.handleWheelScroll(2)
+				return m.handleWheelScroll(1)
 			}
 		case tea.MouseClickMsg:
 			if mEv.Button == tea.MouseLeft {
@@ -145,10 +145,10 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 
 	if wheelMsg, ok := msg.(tea.MouseWheelMsg); ok {
 		if wheelMsg.Button == tea.MouseWheelUp {
-			return m.handleWheelScroll(-2)
+			return m.handleWheelScroll(-1)
 		}
 		if wheelMsg.Button == tea.MouseWheelDown {
-			return m.handleWheelScroll(2)
+			return m.handleWheelScroll(1)
 		}
 		return m, nil
 	}
