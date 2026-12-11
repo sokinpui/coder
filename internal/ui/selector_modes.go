@@ -8,6 +8,7 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"github.com/sokinpui/coder/internal/config"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/engine/agent/skills"
 	"github.com/sokinpui/coder/internal/engine/commands"
@@ -249,6 +250,56 @@ func (m Model) openModeSelector() (Model, tea.Cmd) {
 			mod.ActiveOverlay = overlayNone
 			newModel, cmd := mod.newSession(primary.ID)
 			return newModel, cmd
+		},
+	})
+}
+
+func (m Model) openThemeSelector() (Model, tea.Cmd) {
+	currentTheme := m.configuredThemeMode()
+	themes := []struct {
+		id   string
+		desc string
+	}{
+		{id: config.ThemeAuto, desc: "Follow terminal background"},
+		{id: config.ThemeDark, desc: "Dark color palette"},
+		{id: config.ThemeDarkClassic, desc: "Original dark color palette"},
+		{id: config.ThemeLight, desc: "Light color palette"},
+	}
+
+	var items []SelectorItem
+	initialCursor := 0
+	for i, th := range themes {
+		badge := " "
+		if th.id == currentTheme {
+			badge = "*"
+			initialCursor = i
+		}
+		items = append(items, SelectorItem{
+			ID:          th.id,
+			Title:       th.id,
+			Description: th.desc,
+			Badge:       badge,
+		})
+	}
+
+	return m.openGenericSelector(SelectorConfig{
+		Title:         "Switch Theme [Esc/Ctrl+C: cancel | Enter: select]",
+		Items:         items,
+		ShowSearch:    false,
+		IsSearching:   false,
+		MultiSelect:   false,
+		InitialCursor: initialCursor,
+		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
+			mod.ActiveOverlay = overlayNone
+			var blinkCmd tea.Cmd
+			if mod.shouldFocusTextArea() {
+				blinkCmd = mod.Chat.TextArea.Focus()
+			}
+			if primary == nil {
+				return mod, blinkCmd
+			}
+			updated, renderCmd := mod.setTheme(primary.ID)
+			return updated, tea.Batch(clearStatusBarCmd(), renderCmd, blinkCmd)
 		},
 	})
 }

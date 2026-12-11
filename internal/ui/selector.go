@@ -63,15 +63,20 @@ func NewSelector() SelectorModel {
 	ti.Placeholder = "Search..."
 	ti.Prompt = ""
 	ti.CharLimit = 156
-	styles := ti.Styles()
-	styles.Focused.Placeholder = SearchPlaceholderStyle
-	styles.Blurred.Placeholder = SearchPlaceholderStyle
-	ti.SetStyles(styles)
 
-	return SelectorModel{
+	s := SelectorModel{
 		SearchInput: ti,
 		Selected:    make(map[string]struct{}),
 	}
+	s.RefreshTheme()
+	return s
+}
+
+func (s *SelectorModel) RefreshTheme() {
+	styles := s.SearchInput.Styles()
+	styles.Focused.Placeholder = SearchPlaceholderStyle
+	styles.Blurred.Placeholder = SearchPlaceholderStyle
+	s.SearchInput.SetStyles(styles)
 }
 
 func (s *SelectorModel) SetItems(items []SelectorItem) {

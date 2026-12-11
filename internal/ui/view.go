@@ -28,7 +28,8 @@ func (m Model) renderView() string {
 }
 
 func (m Model) View() tea.View {
-	v := tea.NewView(m.renderView())
+	content := applyCanvasTheme(m.renderView(), m.Width, m.Height, ActiveTheme())
+	v := tea.NewView(content)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	return v

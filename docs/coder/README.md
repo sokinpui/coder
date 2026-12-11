@@ -49,6 +49,7 @@ coder --config -g         # Open global config (~/.config/coder/config.yaml)
 - `/list`: Display current project files in context.
 - `/clear_context`: Remove all files from context.
 - `/image [on|off|toggle]`: Toggle Kitty graphics image display in terminal.
+- `/theme [auto|dark|dark-classic|light]`: View or switch color theme, or open theme selector if empty.
 - `/itf [args]`: Apply diffs and changes from the last AI response.
 - `/undo`: Revert the last file changes applied by `itf`.
 - `/mode [name]`: View or switch conversation mode (coder, chat, agent), or open mode selector if empty.
@@ -87,6 +88,7 @@ Coder is configured via `config.yaml` located globally at `~/.config/coder/confi
 ```yaml
 pdf_mode: native # "native" (default, attach PDF directly) or "image" (render pages as images)
 fps: 60          # TUI render & scroll frame rate (1-120, default: 60)
+theme: auto      # "auto" (default, follow terminal), "dark", "dark-classic", or "light"
 
 coder:
   modelcode: aisrp/gemini-flash-latest

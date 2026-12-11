@@ -97,14 +97,17 @@ func renderDiffCard(path, oldStr, newStr string, width int) string {
 	for _, l := range lines {
 		gutter := "  "
 		style := ToolMutedStyle
+		fullWidth := false
 
 		switch l.kind {
 		case diffKindAdd:
 			gutter = "+ "
-			style = ToolSuccessStyle
+			style = DiffAddStyle
+			fullWidth = true
 		case diffKindDelete:
 			gutter = "- "
-			style = ToolErrorStyle
+			style = DiffDeleteStyle
+			fullWidth = true
 		case diffKindContext:
 			gutter = "  "
 			style = ToolMutedStyle
@@ -113,6 +116,10 @@ func renderDiffCard(path, oldStr, newStr string, width int) string {
 		rowText := gutter + l.text
 		if ansi.StringWidth(rowText) > contentWidth {
 			rowText = ansi.Truncate(rowText, contentWidth, "…")
+		}
+		if fullWidth {
+			diffRows = append(diffRows, style.Width(contentWidth).Render(rowText))
+			continue
 		}
 		diffRows = append(diffRows, style.Render(rowText))
 	}

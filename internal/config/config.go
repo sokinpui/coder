@@ -12,10 +12,14 @@ import (
 )
 
 const (
-	PDFModeNative = "native"
-	PDFModeImage  = "image"
-	DefaultFPS    = 60
-	MaxFPS        = 120
+	PDFModeNative    = "native"
+	PDFModeImage     = "image"
+	ThemeAuto        = "auto"
+	ThemeDark        = "dark"
+	ThemeDarkClassic = "dark-classic"
+	ThemeLight       = "light"
+	DefaultFPS       = 60
+	MaxFPS           = 120
 )
 
 type Context struct {
@@ -126,6 +130,7 @@ type Config struct {
 	KittyImage      bool      `mapstructure:"kitty_image" yaml:"kitty_image"`
 	PDFMode         string    `mapstructure:"pdf_mode" yaml:"pdf_mode"`
 	FPS             int       `mapstructure:"fps" yaml:"fps"`
+	Theme           string    `mapstructure:"theme" yaml:"theme"`
 	AvailableModels []string  `mapstructure:"-" yaml:"-"`
 }
 
@@ -194,6 +199,7 @@ func DefaultConfig() Config {
 		KittyImage: true,
 		PDFMode:    PDFModeNative,
 		FPS:        DefaultFPS,
+		Theme:      ThemeAuto,
 	}
 }
 
@@ -216,6 +222,19 @@ func NormalizeFPS(fps int) int {
 	return fps
 }
 
+func NormalizeTheme(theme string) string {
+	switch strings.ToLower(strings.TrimSpace(theme)) {
+	case ThemeDark:
+		return ThemeDark
+	case ThemeDarkClassic:
+		return ThemeDarkClassic
+	case ThemeLight:
+		return ThemeLight
+	default:
+		return ThemeAuto
+	}
+}
+
 func DefaultTemplate() ([]byte, error) {
 	data, err := yaml.Marshal(DefaultConfig())
 	if err != nil {
@@ -230,7 +249,8 @@ func DefaultTemplate() ([]byte, error) {
 			strings.HasPrefix(line, "clipboard:") ||
 			strings.HasPrefix(line, "kitty_image:") ||
 			strings.HasPrefix(line, "pdf_mode:") ||
-			strings.HasPrefix(line, "fps:") {
+			strings.HasPrefix(line, "fps:") ||
+			strings.HasPrefix(line, "theme:") {
 			sb.WriteByte('\n')
 		}
 		sb.WriteString("# ")
@@ -288,6 +308,7 @@ func Load() (*Config, error) {
 	}
 	cfg.PDFMode = NormalizePDFMode(cfg.PDFMode)
 	cfg.FPS = NormalizeFPS(cfg.FPS)
+	cfg.Theme = NormalizeTheme(cfg.Theme)
 	cfg.Server.APIKey = os.Getenv("CODER_API_KEY")
 
 	if !strings.HasPrefix(cfg.Server.URL, "http") {

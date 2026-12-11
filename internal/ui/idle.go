@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/sokinpui/coder/internal/config"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/engine/commands"
 	"github.com/sokinpui/coder/internal/project"
@@ -134,6 +135,11 @@ func (m Model) submitInput(input string, resetTextArea bool) (tea.Model, tea.Cmd
 		return m, nil
 	}
 
+	var themeCmd tea.Cmd
+	if cmdName, args, isCmd := commands.ParseCommand(input); isCmd && cmdName == "config" && strings.TrimSpace(args) == "reload" {
+		themeCmd = m.applyActiveTheme()
+	}
+
 	m.syncViewport(0)
 	m.Chat.Viewport.GotoBottom()
 	m = m.updateLayout()
@@ -145,7 +151,7 @@ func (m Model) submitInput(input string, resetTextArea bool) (tea.Model, tea.Cmd
 		return m.submitPrompt(cmdOut.SubmitPrompt)
 	}
 
-	return m, tea.Batch(m.updateTokenCountCmd(), m.renderUncachedCmd())
+	return m, tea.Batch(m.updateTokenCountCmd(), m.renderUncachedCmd(), themeCmd)
 }
 
 func (m Model) submitPrompt(prompt string) (tea.Model, tea.Cmd) {
@@ -334,6 +340,17 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 		newModel := m.toggleKittyImage(args)
 		return newModel, clearStatusBarCmd(), true
 
+	case "theme":
+		if resetInput {
+			m.resetInput()
+		}
+		if strings.TrimSpace(args) == "" {
+			newModel, cmd := m.openThemeSelector()
+			return newModel, cmd, true
+		}
+		newModel, renderCmd := m.setTheme(args)
+		return newModel, tea.Batch(clearStatusBarCmd(), renderCmd), true
+
 	case "btw":
 		if resetInput {
 			m.resetInput()
@@ -402,6 +419,24 @@ func (m Model) toggleKittyImage(args string) Model {
 	m.ClearCache()
 	m.syncViewport(0)
 	return m
+}
+
+func (m Model) setTheme(mode string) (Model, tea.Cmd) {
+	trimmed := strings.ToLower(strings.TrimSpace(mode))
+	switch trimmed {
+	case config.ThemeAuto, config.ThemeDark, config.ThemeDarkClassic, config.ThemeLight:
+	default:
+		m.StatusBarMessage = fmt.Sprintf("Unknown theme '%s'. Valid themes: auto, dark, dark-classic, light", strings.TrimSpace(mode))
+		return m, nil
+	}
+
+	if cfg := m.Session.GetConfig(); cfg != nil {
+		cfg.Theme = trimmed
+	}
+
+	renderCmd := m.applyActiveTheme()
+	m.StatusBarMessage = fmt.Sprintf("Theme set to %s.", trimmed)
+	return m, renderCmd
 }
 
 func (m Model) handleKeyPressIdle(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {

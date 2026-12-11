@@ -49,6 +49,7 @@ coder --config -g         # 在 $EDITOR 中编辑全局配置 (~/.config/coder/c
 - `/list`：显示当前上下文中包含的项目文件列表。
 - `/clear_context`：清空上下文中所有的文件。
 - `/image [on|off|toggle]`：在终端中切换 Kitty 图形协议图片显示。
+- `/theme [auto|dark|dark-classic|light]`：查看或切换颜色主题，无参数时弹出主题选择器。
 - `/itf [args]`：将最近一条 AI 响应中的代码变更通过 `itf` 应用到文件。
 - `/undo`：撤销最近一次由 `itf` 实施的文件变更。
 - `/mode [name]`：查看或切换会话模式（coder, chat, agent），无参数时弹出模式选择器。
@@ -87,6 +88,7 @@ coder --config -g         # 在 $EDITOR 中编辑全局配置 (~/.config/coder/c
 ```yaml
 pdf_mode: native # "native"（默认，原生文档直传）或 "image"（渲染为分页图片）
 fps: 60          # TUI 渲染与滚动帧率（1-120，默认：60）
+theme: auto      # "auto"（默认，跟随终端背景）、"dark"、"dark-classic" 或 "light"
 
 coder:
   modelcode: aisrp/gemini-flash-latest

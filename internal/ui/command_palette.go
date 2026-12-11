@@ -37,14 +37,19 @@ func NewCommandPalette() CommandPaletteModel {
 	ti.Placeholder = "Type a command (e.g. model, btw ..., @file, !cmd)..."
 	ti.Prompt = "> "
 	ti.CharLimit = 0
-	styles := ti.Styles()
-	styles.Focused.Placeholder = SearchPlaceholderStyle
-	styles.Blurred.Placeholder = SearchPlaceholderStyle
-	ti.SetStyles(styles)
 
-	return CommandPaletteModel{
+	cp := CommandPaletteModel{
 		Input: ti,
 	}
+	cp.RefreshTheme()
+	return cp
+}
+
+func (cp *CommandPaletteModel) RefreshTheme() {
+	styles := cp.Input.Styles()
+	styles.Focused.Placeholder = SearchPlaceholderStyle
+	styles.Blurred.Placeholder = SearchPlaceholderStyle
+	cp.Input.SetStyles(styles)
 }
 
 func (cp *CommandPaletteModel) open(m Model) tea.Cmd {
@@ -523,7 +528,7 @@ func (m Model) executeCommandPaletteSelection() (tea.Model, tea.Cmd, bool) {
 
 func isImmediateStreamingCommand(cmdName, args string) bool {
 	switch cmdName {
-	case "btw", "queue", "msg", "cards", "gen", "edit", "branch", "history", "active", "skills", "help", "list", "image", "new", "quit":
+	case "btw", "queue", "msg", "cards", "gen", "edit", "branch", "history", "active", "skills", "help", "list", "image", "theme", "new", "quit":
 		return true
 	case "config":
 		return strings.TrimSpace(args) != "reload"

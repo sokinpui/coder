@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sokinpui/coder/internal/config"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/types"
 	"github.com/sokinpui/coder/internal/ui/markdown"
@@ -32,15 +33,12 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 
 	switch msg := msg.(type) {
 	case tea.BackgroundColorMsg:
-		isDark := msg.IsDark()
-		setDarkTheme(isDark)
-		if markdown.SetDarkBackground(isDark) {
-			m.ClearCache()
-			if renderer, err := markdown.NewRenderer(m.Chat.Viewport.Width); err == nil {
-				m.GlamourRenderer = renderer
-			}
-			m.syncViewport(0)
-			return m, m.renderUncachedCmd(), true
+		m.TerminalIsDark = msg.IsDark()
+		if m.configuredThemeMode() != config.ThemeAuto {
+			return m, nil, true
+		}
+		if cmd := m.applyActiveTheme(); cmd != nil {
+			return m, cmd, true
 		}
 		return m, nil, true
 

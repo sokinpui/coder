@@ -43,6 +43,9 @@ func (m *Manager) View() tea.View {
 	if content == "" {
 		content = m.Main.renderView()
 	}
+	if m.Main != nil {
+		content = applyCanvasTheme(content, m.Main.Width, m.Main.Height, ActiveTheme())
+	}
 	v := tea.NewView(content)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion

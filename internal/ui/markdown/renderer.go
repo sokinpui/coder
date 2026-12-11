@@ -9,40 +9,142 @@ import (
 	"unicode/utf8"
 
 	"charm.land/glamour/v2"
+	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v2/styles"
 	"github.com/charmbracelet/x/ansi"
 )
 
 //go:embed my-dark.json
 var myDarkTheme []byte
 
+//go:embed my-dark-classic.json
+var myDarkClassicTheme []byte
+
 //go:embed my-light.json
 var myLightTheme []byte
 
+const (
+	ThemeDark        = "dark"
+	ThemeDarkClassic = "dark-classic"
+	ThemeLight       = "light"
+)
+
 type poolKey struct {
-	width  int
-	isDark bool
+	width int
+	theme string
 }
 
 const maxRendererPools = 4
 
 var (
-	poolMu         sync.RWMutex
-	pools          = make(map[poolKey]*sync.Pool)
-	poolOrder      []poolKey
-	darkBackground atomic.Bool
+	poolMu      sync.RWMutex
+	pools       = make(map[poolKey]*sync.Pool)
+	poolOrder   []poolKey
+	activeTheme atomic.Value
 )
 
 func init() {
-	darkBackground.Store(true)
+	activeTheme.Store(ThemeDark)
+	registerChromaThemes()
+}
+
+func registerChromaThemes() {
+	styles.Register(chroma.MustNewStyle("coder-dark", chroma.StyleEntries{
+		chroma.Text:                "#C4C4C4",
+		chroma.Error:               "#F1F1F1 bg:#F05B5B",
+		chroma.Comment:             "#676767",
+		chroma.CommentPreproc:      "#FF875F",
+		chroma.Keyword:             "#00AAFF",
+		chroma.KeywordReserved:     "#FF5FD2",
+		chroma.KeywordNamespace:    "#FF5F87",
+		chroma.KeywordType:         "#6E6ED8",
+		chroma.Operator:            "#EF8080",
+		chroma.Punctuation:         "#E8E8A8",
+		chroma.Name:                "#C4C4C4",
+		chroma.NameBuiltin:         "#FF8EC7",
+		chroma.NameTag:             "#B083EA",
+		chroma.NameAttribute:       "#7A7AE6",
+		chroma.NameClass:           "#F1F1F1 underline bold",
+		chroma.NameDecorator:       "#FFFF87",
+		chroma.NameFunction:        "#00D787",
+		chroma.NameOther:           "#C4C4C4",
+		chroma.LiteralNumber:       "#6EEFC0",
+		chroma.LiteralString:       "#C69669",
+		chroma.LiteralStringEscape: "#AFFFD7",
+		chroma.GenericHeading:      "#E5E7EB bold bg:#3E4451",
+		chroma.GenericDeleted:      "#FCA5A5 bg:#4B2529",
+		chroma.GenericEmph:         "italic",
+		chroma.GenericInserted:     "#6EE7B7 bg:#1E3A2F",
+		chroma.GenericStrong:       "bold",
+		chroma.GenericSubheading:   "#7AA2F7 bold bg:#2C364A",
+		chroma.Background:          "#C4C4C4 bg:#373737",
+	}))
+	styles.Register(chroma.MustNewStyle("coder-light", chroma.StyleEntries{
+		chroma.Text:                "#33322E",
+		chroma.Error:               "#962A2A bg:#EED5D3",
+		chroma.Comment:             "#6B6962 italic",
+		chroma.CommentPreproc:      "#9A441A",
+		chroma.Keyword:             "#1D4ED8 bold",
+		chroma.KeywordReserved:     "#7E22CE bold",
+		chroma.KeywordNamespace:    "#9D174D",
+		chroma.KeywordType:         "#5B21B6",
+		chroma.Operator:            "#991B1B",
+		chroma.Punctuation:         "#4A4945",
+		chroma.Name:                "#33322E",
+		chroma.NameBuiltin:         "#1E40AF",
+		chroma.NameTag:             "#5B21B6",
+		chroma.NameAttribute:       "#4338CA",
+		chroma.NameClass:           "#262522 underline bold",
+		chroma.NameConstant:        "#5B21B6",
+		chroma.NameDecorator:       "#8A5A2B",
+		chroma.NameFunction:        "#1E5B3A",
+		chroma.NameOther:           "#33322E",
+		chroma.LiteralNumber:       "#0F627A",
+		chroma.LiteralString:       "#7C3A14",
+		chroma.LiteralStringEscape: "#0F766E bold",
+		chroma.GenericHeading:      "#2A2926 bold bg:#D7D2C6",
+		chroma.GenericDeleted:      "#962A2A bg:#EED5D3",
+		chroma.GenericEmph:         "italic",
+		chroma.GenericInserted:     "#1E5B3A bg:#D3E6D8",
+		chroma.GenericStrong:       "bold",
+		chroma.GenericSubheading:   "#2C4B78 bold bg:#D3DCE8",
+		chroma.Background:          "#33322E bg:#E2DED3",
+	}))
+}
+
+func normalizeTheme(theme string) string {
+	switch strings.ToLower(strings.TrimSpace(theme)) {
+	case ThemeDarkClassic:
+		return ThemeDarkClassic
+	case ThemeLight:
+		return ThemeLight
+	default:
+		return ThemeDark
+	}
+}
+
+func ActiveTheme() string {
+	if v, ok := activeTheme.Load().(string); ok && v != "" {
+		return v
+	}
+	return ThemeDark
+}
+
+func SetTheme(theme string) bool {
+	next := normalizeTheme(theme)
+	prev := activeTheme.Swap(next)
+	return prev != next
 }
 
 func IsDarkBackground() bool {
-	return darkBackground.Load()
+	return ActiveTheme() != ThemeLight
 }
 
 func SetDarkBackground(isDark bool) bool {
-	prev := darkBackground.Swap(isDark)
-	return prev != isDark
+	if isDark {
+		return SetTheme(ThemeDark)
+	}
+	return SetTheme(ThemeLight)
 }
 
 func getRendererPool(width int) *sync.Pool {
@@ -50,8 +152,8 @@ func getRendererPool(width int) *sync.Pool {
 		width = 80
 	}
 
-	isDark := IsDarkBackground()
-	key := poolKey{width: width, isDark: isDark}
+	themeName := ActiveTheme()
+	key := poolKey{width: width, theme: themeName}
 
 	poolMu.RLock()
 	p, ok := pools[key]
@@ -66,17 +168,30 @@ func getRendererPool(width int) *sync.Pool {
 		return p
 	}
 
-	themeBytes := myDarkTheme
-	if !isDark {
-		themeBytes = myLightTheme
+	var opts []glamour.TermRendererOption
+	switch themeName {
+	case ThemeDarkClassic:
+		opts = []glamour.TermRendererOption{
+			glamour.WithStylesFromJSONBytes(myDarkClassicTheme),
+			glamour.WithWordWrap(width),
+		}
+	case ThemeLight:
+		opts = []glamour.TermRendererOption{
+			glamour.WithStylesFromJSONBytes(myLightTheme),
+			glamour.WithChromaFormatter("terminal16m"),
+			glamour.WithWordWrap(max(20, width-2)),
+		}
+	default:
+		opts = []glamour.TermRendererOption{
+			glamour.WithStylesFromJSONBytes(myDarkTheme),
+			glamour.WithChromaFormatter("terminal16m"),
+			glamour.WithWordWrap(max(20, width-2)),
+		}
 	}
 
 	p = &sync.Pool{
 		New: func() any {
-			tr, err := glamour.NewTermRenderer(
-				glamour.WithStylesFromJSONBytes(themeBytes),
-				glamour.WithWordWrap(width),
-			)
+			tr, err := glamour.NewTermRenderer(opts...)
 			if err != nil {
 				return nil
 			}

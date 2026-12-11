@@ -48,9 +48,19 @@ type Model struct {
 	TokenCount          int
 	ToolMode            ToolViewMode
 	KittyImage          bool
+	TerminalIsDark      bool
 }
 
 func NewModel(sess engine.EngineSession, initialInput string) (Model, error) {
+	themeMode := config.ThemeAuto
+	if sess != nil && sess.GetConfig() != nil {
+		themeMode = config.NormalizeTheme(sess.GetConfig().Theme)
+	}
+	terminalIsDark := true
+	initialTheme := ResolveTheme(themeMode, terminalIsDark)
+	ApplyTheme(initialTheme)
+	markdown.SetTheme(initialTheme.Name)
+
 	renderer, _ := markdown.NewRenderer(80)
 
 	if len(sess.GetMessages()) == 0 {
@@ -84,6 +94,7 @@ func NewModel(sess engine.EngineSession, initialInput string) (Model, error) {
 		CommandDescriptions: commandDescriptions,
 		ToolMode:            ToolViewCompact,
 		KittyImage:          kittyImage,
+		TerminalIsDark:      terminalIsDark,
 	}
 	return m, nil
 }
@@ -105,6 +116,12 @@ func (m *Model) ClearCache() {
 	m.Chat.ViewportDirty = false
 	m.Chat.DirtyFromMsg = 0
 	m.Chat.Viewport.SetLines(nil)
+	if m.Btw.RenderCache != nil {
+		clear(m.Btw.RenderCache)
+	}
+	if m.QuickView != nil {
+		m.QuickView.needsRender = true
+	}
 }
 
 func (m *Model) PruneCacheAfter(idx int) {
@@ -445,4 +462,36 @@ func (m Model) needsSpinner() bool {
 	default:
 		return false
 	}
+}
+
+func (m Model) configuredThemeMode() string {
+	if m.Session != nil && m.Session.GetConfig() != nil {
+		return config.NormalizeTheme(m.Session.GetConfig().Theme)
+	}
+	return config.ThemeAuto
+}
+
+func (m *Model) applyActiveTheme() tea.Cmd {
+	target := ResolveTheme(m.configuredThemeMode(), m.TerminalIsDark)
+	current := ActiveTheme()
+	themeChanged := current.Name != target.Name || current.IsDark != target.IsDark
+	mdChanged := markdown.SetTheme(target.Name)
+	if !themeChanged && !mdChanged {
+		return nil
+	}
+
+	ApplyTheme(target)
+	m.Chat.Spinner.Spinner = TypingSpinner
+	m.Chat.Spinner.Style = GeneratingStatusStyle
+	m.Selector.RefreshTheme()
+	m.CommandPalette.RefreshTheme()
+	m.ClearCache()
+	if renderer, err := markdown.NewRenderer(m.Chat.Viewport.Width); err == nil {
+		m.GlamourRenderer = renderer
+	}
+	m.syncViewport(0)
+	if m.Chat.AutoScroll {
+		m.Chat.Viewport.GotoBottom()
+	}
+	return m.renderUncachedCmd()
 }
