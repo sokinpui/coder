@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"sort"
 
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/project"
 	"github.com/sokinpui/coder/internal/types"
@@ -20,10 +19,11 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			if m.ActiveOverlay == overlaySelector {
 				m.ActiveOverlay = overlayNone
 			}
+			var blinkCmd tea.Cmd
 			if m.State == stateIdle && m.ActiveOverlay == overlayNone {
-				m.Chat.TextArea.Focus()
+				blinkCmd = m.Chat.TextArea.Focus()
 			}
-			return m, tea.Batch(clearStatusBarCmd(), textarea.Blink), true
+			return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
 		}
 
 		var selectorItems []SelectorItem
@@ -70,20 +70,21 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.StatusText = ""
 			if msg.err != nil {
 				if errors.Is(msg.err, context.Canceled) {
+					var blinkCmd tea.Cmd
 					if m.shouldFocusTextArea() {
-						m.Chat.TextArea.Focus()
+						blinkCmd = m.Chat.TextArea.Focus()
 					}
 					m = m.updateLayout()
-					return m, textarea.Blink, true
+					return m, blinkCmd, true
 				}
 				m.Session.AddMessages(
 					types.Message{Type: types.CommandErrorResultMessage, Content: fmt.Sprintf("Compaction failed: %v", msg.err)},
 				)
 				m.syncViewport(0)
 				m.Chat.Viewport.GotoBottom()
-				m.Chat.TextArea.Focus()
+				blinkCmd := m.Chat.TextArea.Focus()
 				m = m.updateLayout()
-				return m, tea.Batch(m.updateTokenCountCmd(), m.renderUncachedCmd(), textarea.Blink), true
+				return m, tea.Batch(m.updateTokenCountCmd(), m.renderUncachedCmd(), blinkCmd), true
 			}
 
 			m.syncSessionDraft()
@@ -107,11 +108,11 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.StatusBarMessage = "Branched to compacted session."
 			msg.newSess.SetDraftInput(oldDraft)
 			m = m.restoreSessionDraft()
-			m.Chat.TextArea.Focus()
+			blinkCmd := m.Chat.TextArea.Focus()
 			m = m.updateLayout()
 			m.syncViewport(0)
 			m.Chat.Viewport.GotoBottom()
-			return m, tea.Batch(clearStatusBarCmd(), m.updateTokenCountCmd(), m.renderUncachedCmd(), textarea.Blink, m.retireSessionCmd(oldSess)), true
+			return m, tea.Batch(clearStatusBarCmd(), m.updateTokenCountCmd(), m.renderUncachedCmd(), blinkCmd, m.retireSessionCmd(oldSess)), true
 		}
 		return m, nil, true
 
@@ -119,10 +120,11 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if msg.err != nil {
 			m.StatusBarMessage = fmt.Sprintf("Error loading conversation: %v", msg.err)
 			m.ActiveOverlay = overlayNone
+			var blinkCmd tea.Cmd
 			if m.State == stateIdle {
-				m.Chat.TextArea.Focus()
+				blinkCmd = m.Chat.TextArea.Focus()
 			}
-			return m, tea.Batch(clearStatusBarCmd(), textarea.Blink), true
+			return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
 		}
 
 		m.syncSessionDraft()
@@ -142,6 +144,7 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		dirInfo := types.Message{Type: types.DirectoryMessage, Content: project.DirInfo()}
 		m.Session.PrependMessages(welcome, dirInfo)
 
+		var blinkCmd tea.Cmd
 		if m.Session.IsStreaming() {
 			messages := m.Session.GetMessages()
 			if len(messages) > 0 && messages[len(messages)-1].Type == types.AIMessage && messages[len(messages)-1].Content != "" {
@@ -151,7 +154,7 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			}
 			m.Chat.IsStreaming = true
 			if m.shouldFocusTextArea() {
-				m.Chat.TextArea.Focus()
+				blinkCmd = m.Chat.TextArea.Focus()
 			} else {
 				m.Chat.TextArea.Blur()
 			}
@@ -160,7 +163,7 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.Chat.IsStreaming = false
 			m.Chat.IsAIRendering = false
 			m.Chat.PendingAIRender = false
-			m.Chat.TextArea.Focus()
+			blinkCmd = m.Chat.TextArea.Focus()
 		}
 
 		m.Chat.LastInteractionFailed = false
@@ -169,7 +172,7 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.syncViewport(0)
 		m.Chat.Viewport.GotoBottom()
 		var cmds []tea.Cmd
-		cmds = append(cmds, textarea.Blink, m.updateTokenCountCmd(), m.renderUncachedCmd())
+		cmds = append(cmds, blinkCmd, m.updateTokenCountCmd(), m.renderUncachedCmd())
 		if oldSess != nil && oldSess.GetID() != msg.sess.GetID() {
 			cmds = append(cmds, m.retireSessionCmd(oldSess))
 		}
@@ -186,6 +189,7 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.AvailableCommands = msg.sess.GetSupportedCommands()
 		m.CommandDescriptions = msg.sess.GetCommandDescriptions()
 		sort.Strings(m.AvailableCommands)
+		var blinkCmd tea.Cmd
 		if m.Session.IsStreaming() {
 			messages := m.Session.GetMessages()
 			if len(messages) > 0 && messages[len(messages)-1].Type == types.AIMessage && messages[len(messages)-1].Content != "" {
@@ -195,7 +199,7 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			}
 			m.Chat.IsStreaming = true
 			if m.shouldFocusTextArea() {
-				m.Chat.TextArea.Focus()
+				blinkCmd = m.Chat.TextArea.Focus()
 			} else {
 				m.Chat.TextArea.Blur()
 			}
@@ -206,7 +210,7 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.Chat.IsAIRendering = false
 			m.Chat.PendingAIRender = false
 			m.Chat.EventSub = nil
-			m.Chat.TextArea.Focus()
+			blinkCmd = m.Chat.TextArea.Focus()
 		}
 		m.Chat.LastInteractionFailed = false
 		m = m.restoreSessionDraft()
@@ -214,7 +218,7 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.syncViewport(0)
 		m.Chat.Viewport.GotoBottom()
 		var cmds []tea.Cmd
-		cmds = append(cmds, textarea.Blink, m.updateTokenCountCmd(), m.renderUncachedCmd())
+		cmds = append(cmds, blinkCmd, m.updateTokenCountCmd(), m.renderUncachedCmd())
 		if oldSess != nil && oldSess.GetID() != msg.sess.GetID() {
 			cmds = append(cmds, m.retireSessionCmd(oldSess))
 		}

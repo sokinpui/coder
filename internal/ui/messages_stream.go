@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/engine/commands"
@@ -217,8 +216,9 @@ func (m Model) handleStreamMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.ActiveOverlay = overlayNone
 		}
 		m.ConfirmRequest = nil
+		var focusCmd tea.Cmd
 		if m.ActiveOverlay == overlayNone {
-			m.Chat.TextArea.Focus()
+			focusCmd = m.Chat.TextArea.Focus()
 		}
 
 		m.Chat.EventSub = nil
@@ -250,8 +250,8 @@ func (m Model) handleStreamMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if !m.Chat.LastInteractionFailed {
 			cmds = append(cmds, m.updateTokenCountCmd())
 		}
-		if m.ActiveOverlay == overlayNone && m.shouldFocusTextArea() {
-			cmds = append(cmds, textarea.Blink)
+		if focusCmd != nil && m.shouldFocusTextArea() {
+			cmds = append(cmds, focusCmd)
 		}
 
 		newModel, renderCmd := m.finalizeAIMessageRender(msg.sessID)

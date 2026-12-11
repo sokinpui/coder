@@ -8,7 +8,6 @@ import (
 	"github.com/sokinpui/coder/internal/engine/commands"
 	"github.com/sokinpui/coder/internal/types"
 
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -24,8 +23,9 @@ func (m Model) startGenerationEvents(eventChan <-chan types.SessionEvent) (Model
 	}
 	m.Chat.SessionSubs[m.Session.GetID()] = eventChan
 	m.Chat.AutoScroll = true
+	var focusCmd tea.Cmd
 	if m.shouldFocusTextArea() {
-		m.Chat.TextArea.Focus()
+		focusCmd = m.Chat.TextArea.Focus()
 	} else {
 		m.Chat.TextArea.Blur()
 	}
@@ -47,8 +47,8 @@ func (m Model) startGenerationEvents(eventChan <-chan types.SessionEvent) (Model
 		m.renderUncachedCmd(),
 		m.updateTokenCountCmd(),
 	}
-	if m.shouldFocusTextArea() {
-		cmds = append(cmds, textarea.Blink)
+	if focusCmd != nil {
+		cmds = append(cmds, focusCmd)
 	}
 	return m, tea.Batch(cmds...)
 }
@@ -60,9 +60,9 @@ func (m Model) cancelGeneration() (Model, tea.Cmd) {
 		m.State = stateIdle
 		m.StatusText = ""
 		m.StatusBarMessage = "Compaction cancelled."
-		m.Chat.TextArea.Focus()
+		blinkCmd := m.Chat.TextArea.Focus()
 		m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-1))
-		return m, tea.Batch(clearStatusBarCmd(), textarea.Blink)
+		return m, tea.Batch(clearStatusBarCmd(), blinkCmd)
 	}
 	if m.ConfirmRequest != nil {
 		if approver, ok := m.Session.(engine.ToolApprover); ok {
@@ -100,12 +100,12 @@ func (m Model) cancelGeneration() (Model, tea.Cmd) {
 		}
 	}
 
-	m.Chat.TextArea.Focus()
+	blinkCmd := m.Chat.TextArea.Focus()
 	m.syncSessionDraft()
 	m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-2))
 	m.Chat.Viewport.GotoBottom()
 	m = m.updateLayout()
-	return m, tea.Batch(textarea.Blink, m.updateTokenCountCmd(), m.renderUncachedCmd(), saveConversationCmd(m.Session))
+	return m, tea.Batch(blinkCmd, m.updateTokenCountCmd(), m.renderUncachedCmd(), saveConversationCmd(m.Session))
 }
 
 func (m Model) handleKeyPressGenerating(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {

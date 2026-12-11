@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -41,8 +40,7 @@ func (m Model) openQueueSelector() (Model, tea.Cmd) {
 			if primary == nil {
 				mod.ActiveOverlay = overlayNone
 				if mod.shouldFocusTextArea() {
-					mod.Chat.TextArea.Focus()
-					return mod, textarea.Blink
+					return mod, mod.Chat.TextArea.Focus()
 				}
 				return mod, nil
 			}
@@ -90,8 +88,8 @@ func (m Model) handleQueueKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.ActiveOverlay = overlayNone
 		m.StatusBarMessage = "Deleted queued message."
 		if m.shouldFocusTextArea() {
-			m.Chat.TextArea.Focus()
-			return m, tea.Batch(clearStatusBarCmd(), textarea.Blink), true
+			blinkCmd := m.Chat.TextArea.Focus()
+			return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
 		}
 		return m, clearStatusBarCmd(), true
 	}

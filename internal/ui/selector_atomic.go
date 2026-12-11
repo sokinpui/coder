@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/clipboard"
 	"github.com/sokinpui/coder/internal/engine"
@@ -118,8 +117,7 @@ func (m Model) openAtomicMsgModeWithAction(action atomicMsgAction) (Model, tea.C
 			if primary == nil {
 				mod.ActiveOverlay = overlayNone
 				if mod.shouldFocusTextArea() {
-					mod.Chat.TextArea.Focus()
-					return mod, textarea.Blink
+					return mod, mod.Chat.TextArea.Focus()
 				}
 				return mod, nil
 			}
@@ -134,8 +132,8 @@ func (m Model) openAtomicMsgModeWithAction(action atomicMsgAction) (Model, tea.C
 			default:
 				mod.ActiveOverlay = overlayNone
 				if mod.shouldFocusTextArea() {
-					mod.Chat.TextArea.Focus()
-					return mod, tea.Batch(textarea.Blink, mod.renderUncachedVisibleCmd())
+					blinkCmd := mod.Chat.TextArea.Focus()
+					return mod, tea.Batch(blinkCmd, mod.renderUncachedVisibleCmd())
 				}
 				return mod, mod.renderUncachedVisibleCmd()
 			}
@@ -152,8 +150,8 @@ func (m Model) openAtomicMsgModeWithAction(action atomicMsgAction) (Model, tea.C
 			mod.ActiveOverlay = overlayNone
 			mod.Selector.IsSelecting = false
 			if mod.shouldFocusTextArea() {
-				mod.Chat.TextArea.Focus()
-				return mod, tea.Batch(textarea.Blink, mod.renderUncachedVisibleCmd())
+				blinkCmd := mod.Chat.TextArea.Focus()
+				return mod, tea.Batch(blinkCmd, mod.renderUncachedVisibleCmd())
 			}
 			return mod, mod.renderUncachedVisibleCmd()
 		},
@@ -250,10 +248,11 @@ func (m Model) handleAtomicMsgKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool
 		if aiResponseToApply == "" {
 			m.StatusBarMessage = "No AI response found to apply."
 			m.ActiveOverlay = overlayNone
+			var blinkCmd tea.Cmd
 			if m.shouldFocusTextArea() {
-				m.Chat.TextArea.Focus()
+				blinkCmd = m.Chat.TextArea.Focus()
 			}
-			return m, tea.Batch(clearStatusBarCmd(), textarea.Blink), true
+			return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
 		}
 
 		res := commands.ExecuteItf(aiResponseToApply, "")
@@ -270,12 +269,13 @@ func (m Model) handleAtomicMsgKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool
 		}
 
 		m.ActiveOverlay = overlayNone
+		var blinkCmd tea.Cmd
 		if m.shouldFocusTextArea() {
-			m.Chat.TextArea.Focus()
+			blinkCmd = m.Chat.TextArea.Focus()
 		}
 		m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-2))
 		m.Chat.Viewport.GotoBottom()
-		return m, textarea.Blink, true
+		return m, blinkCmd, true
 
 	case "y":
 		var targetIndices []int
@@ -298,10 +298,11 @@ func (m Model) handleAtomicMsgKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool
 			}
 			m.ActiveOverlay = overlayNone
 			m.Selector.IsSelecting = false
+			var blinkCmd tea.Cmd
 			if m.shouldFocusTextArea() {
-				m.Chat.TextArea.Focus()
+				blinkCmd = m.Chat.TextArea.Focus()
 			}
-			return m, tea.Batch(clearStatusBarCmd(), textarea.Blink), true
+			return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
 		}
 
 		var contents []string
@@ -318,10 +319,11 @@ func (m Model) handleAtomicMsgKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool
 		}
 		m.ActiveOverlay = overlayNone
 		m.Selector.IsSelecting = false
+		var blinkCmd tea.Cmd
 		if m.shouldFocusTextArea() {
-			m.Chat.TextArea.Focus()
+			blinkCmd = m.Chat.TextArea.Focus()
 		}
-		return m, tea.Batch(clearStatusBarCmd(), textarea.Blink), true
+		return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
 
 	case "e":
 		newMod, cmd := m.editMessageAt(currIdx)
@@ -360,11 +362,12 @@ func (m Model) handleAtomicMsgKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool
 		}
 		m.ActiveOverlay = overlayNone
 		m.Selector.IsSelecting = false
+		var blinkCmd tea.Cmd
 		if m.shouldFocusTextArea() {
-			m.Chat.TextArea.Focus()
+			blinkCmd = m.Chat.TextArea.Focus()
 		}
 		m.syncViewport(0)
-		return m, tea.Batch(clearStatusBarCmd(), textarea.Blink, m.updateTokenCountCmd()), true
+		return m, tea.Batch(clearStatusBarCmd(), blinkCmd, m.updateTokenCountCmd()), true
 
 	case "b":
 		if !m.Session.Capabilities().Has(engine.CapBranch) {
@@ -384,8 +387,8 @@ func (m Model) editMessageAt(currIdx int) (tea.Model, tea.Cmd) {
 		m.StatusBarMessage = "Only user messages can be edited."
 		m.ActiveOverlay = overlayNone
 		if m.shouldFocusTextArea() {
-			m.Chat.TextArea.Focus()
-			return m, tea.Batch(clearStatusBarCmd(), textarea.Blink)
+			blinkCmd := m.Chat.TextArea.Focus()
+			return m, tea.Batch(clearStatusBarCmd(), blinkCmd)
 		}
 		return m, clearStatusBarCmd()
 	}
@@ -402,8 +405,8 @@ func (m Model) regenerateFromMessage(currIdx int) (tea.Model, tea.Cmd) {
 		m.StatusBarMessage = "Selected message cannot be regenerated."
 		m.ActiveOverlay = overlayNone
 		if m.shouldFocusTextArea() {
-			m.Chat.TextArea.Focus()
-			return m, tea.Batch(clearStatusBarCmd(), textarea.Blink)
+			blinkCmd := m.Chat.TextArea.Focus()
+			return m, tea.Batch(clearStatusBarCmd(), blinkCmd)
 		}
 		return m, clearStatusBarCmd()
 	}
@@ -458,8 +461,8 @@ func (m Model) branchFromMessage(currIdx int) (tea.Model, tea.Cmd) {
 		m.StatusBarMessage = fmt.Sprintf("Error branching: %v", err)
 		m.ActiveOverlay = overlayNone
 		if m.shouldFocusTextArea() {
-			m.Chat.TextArea.Focus()
-			return m, tea.Batch(clearStatusBarCmd(), textarea.Blink)
+			blinkCmd := m.Chat.TextArea.Focus()
+			return m, tea.Batch(clearStatusBarCmd(), blinkCmd)
 		}
 		return m, clearStatusBarCmd()
 	}
@@ -479,12 +482,13 @@ func (m Model) branchFromMessage(currIdx int) (tea.Model, tea.Cmd) {
 	m = m.updateLayout()
 	m.syncViewport(0)
 	m.Chat.Viewport.GotoBottom()
+	var blinkCmd tea.Cmd
 	if m.shouldFocusTextArea() {
-		m.Chat.TextArea.Focus()
+		blinkCmd = m.Chat.TextArea.Focus()
 	}
 	return m, tea.Batch(
 		clearStatusBarCmd(),
-		textarea.Blink,
+		blinkCmd,
 		m.updateTokenCountCmd(),
 		m.renderUncachedCmd(),
 		m.retireSessionCmd(oldSess),

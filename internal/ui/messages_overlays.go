@@ -68,7 +68,7 @@ func (m Model) handleOverlayMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.StatusBarMessage = fmt.Sprintf("Paste error: %v", msg.err)
 			return m, clearStatusBarCmd(), true
 		}
-		m.Btw.Input.InsertString(msg.content)
+		m.Btw.Input.InsertString(CleanSGRLeakedText(msg.content))
 		m.Btw.layout(m.Width, m.Height)
 		return m, nil, true
 

@@ -10,7 +10,6 @@ import (
 	"github.com/sokinpui/coder/internal/ui/markdown"
 
 	"charm.land/bubbles/v2/spinner"
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -139,10 +138,11 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if len(msg.items) == 0 {
 			m.ActiveOverlay = overlayNone
 			m.StatusBarMessage = "No files or directories found."
+			var blinkCmd tea.Cmd
 			if m.State == stateIdle {
-				m.Chat.TextArea.Focus()
+				blinkCmd = m.Chat.TextArea.Focus()
 			}
-			return m, tea.Batch(clearStatusBarCmd(), textarea.Blink), true
+			return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
 		}
 
 		var items []SelectorItem
@@ -184,7 +184,7 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.Chat.Viewport.GotoBottom()
 			return m, m.updateTokenCountCmd(), true
 		} else {
-			m.Chat.TextArea.InsertString(msg.Content)
+			m.Chat.TextArea.InsertString(CleanSGRLeakedText(msg.Content))
 		}
 		return m, nil, false
 

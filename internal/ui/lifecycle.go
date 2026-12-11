@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/sokinpui/coder/internal/engine/commands"
@@ -33,10 +31,6 @@ func (m Model) updateComponents(msg tea.Msg) (Model, tea.Cmd) {
 	if m.Chat.TextArea.Focused() {
 		m.Chat.TextArea, cmd = m.Chat.TextArea.Update(msg)
 		cmds = append(cmds, cmd)
-
-		if cleaned := CleanSGRLeakedText(m.Chat.TextArea.Value()); cleaned != m.Chat.TextArea.Value() {
-			m.Chat.TextArea.SetValue(cleaned)
-		}
 
 		if !isRuneKey && !isViewportNavKey {
 			m.Chat.Viewport, cmd = m.Chat.Viewport.Update(msg)
@@ -81,24 +75,31 @@ func (m Model) updatePalette() Model {
 		return m
 	}
 
+	if m.State != stateIdle || !m.Chat.TextArea.HasCommandPrefix() {
+		m.Chat.PaletteFilteredCommands = nil
+		m.Chat.PaletteFilteredArguments = nil
+		m.Chat.ShowPalette = false
+		m.Chat.PaletteCursor = 0
+		m.Chat.PaletteOffset = 0
+		return m
+	}
+
 	val := m.Chat.TextArea.Value()
 	m.Chat.PaletteFilteredCommands = []string{}
 	m.Chat.PaletteFilteredArguments = []string{}
 
-	if m.State == stateIdle && (commands.IsCommand(val) || strings.HasPrefix(val, "@") || strings.HasPrefix(val, "/@") || strings.HasPrefix(val, "!") || strings.HasPrefix(val, "/!") || strings.HasPrefix(val, "/")) {
-		if cmdName, argPrefix, _, isArg := commands.ActiveCommandArg(val); isArg {
-			suggestions := m.Session.GetCommandSuggestions(cmdName, argPrefix)
-			for _, s := range suggestions {
-				if strings.HasPrefix(strings.ToLower(s), strings.ToLower(argPrefix)) {
-					m.Chat.PaletteFilteredArguments = append(m.Chat.PaletteFilteredArguments, s)
-				}
+	if cmdName, argPrefix, _, isArg := commands.ActiveCommandArg(val); isArg {
+		suggestions := m.Session.GetCommandSuggestions(cmdName, argPrefix)
+		for _, s := range suggestions {
+			if len(s) >= len(argPrefix) && (argPrefix == "" || hasPrefixFold(s, argPrefix)) {
+				m.Chat.PaletteFilteredArguments = append(m.Chat.PaletteFilteredArguments, s)
 			}
-		} else if strings.HasPrefix(val, "/") {
-			prefix := strings.TrimPrefix(strings.TrimSpace(val), "/")
-			for _, c := range m.AvailableCommands {
-				if strings.HasPrefix(strings.ToLower(c), strings.ToLower(prefix)) {
-					m.Chat.PaletteFilteredCommands = append(m.Chat.PaletteFilteredCommands, "/"+c)
-				}
+		}
+	} else if len(val) > 0 && val[0] == '/' {
+		prefix := trimSlashSpace(val)
+		for _, c := range m.AvailableCommands {
+			if hasPrefixFold(c, prefix) {
+				m.Chat.PaletteFilteredCommands = append(m.Chat.PaletteFilteredCommands, "/"+c)
 			}
 		}
 	}
@@ -116,6 +117,41 @@ func (m Model) updatePalette() Model {
 	return m
 }
 
+func hasPrefixFold(s, prefix string) bool {
+	if len(prefix) == 0 {
+		return true
+	}
+	if len(s) < len(prefix) {
+		return false
+	}
+	for i := range len(prefix) {
+		a := s[i]
+		b := prefix[i]
+		if a >= 'A' && a <= 'Z' {
+			a += 'a' - 'A'
+		}
+		if b >= 'A' && b <= 'Z' {
+			b += 'a' - 'A'
+		}
+		if a != b {
+			return false
+		}
+	}
+	return true
+}
+
+func trimSlashSpace(val string) string {
+	start := 1
+	for start < len(val) && (val[start] == ' ' || val[start] == '\t' || val[start] == '\n' || val[start] == '\r') {
+		start++
+	}
+	end := len(val)
+	for end > start && (val[end-1] == ' ' || val[end-1] == '\t' || val[end-1] == '\n' || val[end-1] == '\r') {
+		end--
+	}
+	return val[start:end]
+}
+
 func (m Model) updateLayout() Model {
 	oldHeight := m.Chat.TextArea.Height()
 	wasAtBottom := m.Chat.Viewport.AtBottom() || m.Chat.AutoScroll
@@ -124,7 +160,9 @@ func (m Model) updateLayout() Model {
 	visibleLines := getVisibleLines(m.Chat.TextArea, m.Chat.TextArea.Width(), maxHeight+1)
 	inputHeight := min(visibleLines+1, maxHeight)
 	newHeight := max(1, inputHeight)
-	m.Chat.TextArea.SetHeight(newHeight)
+	if newHeight != oldHeight {
+		m.Chat.TextArea.SetHeight(newHeight)
+	}
 
 	m.Chat.Viewport.Height = max(0, m.Height-newHeight-lipgloss.Height(m.StatusView())-TextAreaContainerStyle.GetVerticalFrameSize())
 	if oldHeight != newHeight && wasAtBottom {

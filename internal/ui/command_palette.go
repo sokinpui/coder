@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 
-	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -411,8 +410,7 @@ func (m Model) closeCommandPalette() (Model, tea.Cmd) {
 	m.ActiveOverlay = overlayNone
 	m.CommandPalette.Input.Reset()
 	if m.shouldFocusTextArea() {
-		m.Chat.TextArea.Focus()
-		return m, textarea.Blink
+		return m, m.Chat.TextArea.Focus()
 	}
 	return m, nil
 }
@@ -474,8 +472,7 @@ func (m Model) executeCommandPaletteSelection() (tea.Model, tea.Cmd, bool) {
 
 	if strings.TrimSpace(cmdLine) == "" {
 		if m.shouldFocusTextArea() {
-			m.Chat.TextArea.Focus()
-			return m, textarea.Blink, true
+			return m, m.Chat.TextArea.Focus(), true
 		}
 		return m, nil, true
 	}
@@ -485,8 +482,8 @@ func (m Model) executeCommandPaletteSelection() (tea.Model, tea.Cmd, bool) {
 		if isCmd && isImmediateStreamingCommand(cmdName, args) {
 			nextModel, cmd := m.submitInput(cmdLine, false)
 			if updated, ok := nextModel.(Model); ok && updated.ActiveOverlay == overlayNone && updated.shouldFocusTextArea() && !updated.Chat.TextArea.Focused() {
-				updated.Chat.TextArea.Focus()
-				return updated, tea.Batch(cmd, textarea.Blink), true
+				blinkCmd := updated.Chat.TextArea.Focus()
+				return updated, tea.Batch(cmd, blinkCmd), true
 			}
 			return nextModel, cmd, true
 		}
@@ -495,8 +492,8 @@ func (m Model) executeCommandPaletteSelection() (tea.Model, tea.Cmd, bool) {
 			m.enqueuePrompt(cmdLine)
 			m.StatusBarMessage = fmt.Sprintf("Queued: %s", TruncateSingleLine(cmdLine, 50))
 			if m.shouldFocusTextArea() {
-				m.Chat.TextArea.Focus()
-				return m, tea.Batch(clearStatusBarCmd(), textarea.Blink), true
+				blinkCmd := m.Chat.TextArea.Focus()
+				return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
 			}
 			return m, clearStatusBarCmd(), true
 		}
@@ -509,8 +506,8 @@ func (m Model) executeCommandPaletteSelection() (tea.Model, tea.Cmd, bool) {
 	cmdName, _, isCmd := commands.ParseCommand(cmdLine)
 	if updated, ok := nextModel.(Model); ok {
 		if updated.ActiveOverlay == overlayNone && updated.shouldFocusTextArea() && !updated.Chat.TextArea.Focused() && (!isCmd || (cmdName != "shell" && cmdName != "!")) {
-			updated.Chat.TextArea.Focus()
-			return updated, tea.Batch(cmd, textarea.Blink), true
+			blinkCmd := updated.Chat.TextArea.Focus()
+			return updated, tea.Batch(cmd, blinkCmd), true
 		}
 		return updated, cmd, true
 	}

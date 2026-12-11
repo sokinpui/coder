@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -150,6 +149,6 @@ func execShellCmd(cmdStr string) tea.Cmd {
 	})
 }
 
-func getVisibleLines(ta textarea.Model, width int, maxLines int) int {
+func getVisibleLines(ta ChatTextArea, width int, maxLines int) int {
 	return CalculateVisibleLines(ta, width, maxLines)
 }

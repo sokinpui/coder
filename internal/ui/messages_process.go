@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/types"
 )
@@ -40,7 +39,7 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				cmd = m.Chat.Spinner.Tick
 			} else {
 				m.State = stateIdle
-				cmd = textarea.Blink
+				cmd = m.Chat.TextArea.Focus()
 			}
 
 			m.syncViewport(0)
@@ -57,8 +56,7 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 					m.resetInput()
 					m = m.updateLayout()
 				}
-				m.Chat.TextArea.Focus()
-				return m, textarea.Blink, true
+				return m, m.Chat.TextArea.Focus(), true
 			}
 			m.Chat.TextArea.SetValue(msg.content)
 			m.Chat.TextArea.CursorEnd()
@@ -67,10 +65,11 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		}
 
 		m.Chat.TextArea.SetValue(msg.originalContent)
+		var focusCmd tea.Cmd
 		if m.shouldFocusTextArea() {
-			m.Chat.TextArea.Focus()
+			focusCmd = m.Chat.TextArea.Focus()
 		}
-		return m, textarea.Blink, true
+		return m, focusCmd, true
 
 	case fileEditorFinishedMsg:
 		if msg.err != nil {
@@ -81,8 +80,7 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		if m.State == stateIdle {
-			m.Chat.TextArea.Focus()
-			return m, textarea.Blink, true
+			return m, m.Chat.TextArea.Focus(), true
 		}
 		return m, nil, true
 
@@ -108,10 +106,10 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			})
 		}
 		m.State = stateIdle
-		m.Chat.TextArea.Focus()
+		blinkCmd := m.Chat.TextArea.Focus()
 		m.syncViewportFromDirty(max(0, len(m.Session.GetMessages())-2))
 		m.Chat.Viewport.GotoBottom()
-		return m, tea.Batch(textarea.Blink, m.updateTokenCountCmd()), true
+		return m, tea.Batch(blinkCmd, m.updateTokenCountCmd()), true
 	}
 
 	return m, nil, false

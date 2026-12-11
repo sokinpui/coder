@@ -3,7 +3,6 @@ package ui
 import (
 	"strings"
 
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sokinpui/coder/internal/clipboard"
@@ -131,8 +130,7 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				if mouse.X < xStart || mouse.X >= xEnd || mouse.Y < yStart || mouse.Y >= yEnd {
 					m.ActiveOverlay = overlayNone
 					if m.State == stateIdle {
-						m.Chat.TextArea.Focus()
-						return m, textarea.Blink
+						return m, m.Chat.TextArea.Focus()
 					}
 					return m, nil
 				}
@@ -170,12 +168,13 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 
 		if mouse.Y >= m.Chat.Viewport.Height {
+			var focusCmd tea.Cmd
 			if !m.Chat.TextArea.Focused() && m.shouldFocusTextArea() {
-				m.Chat.TextArea.Focus()
+				focusCmd = m.Chat.TextArea.Focus()
 			}
 			m.Chat.Selection.Active = false
 			m.Chat.Selection.Dragging = false
-			return m, textarea.Blink
+			return m, focusCmd
 		}
 
 		m.Chat.AutoScroll = false

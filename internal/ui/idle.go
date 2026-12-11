@@ -74,12 +74,12 @@ func (m Model) newSession(mode string) (Model, tea.Cmd) {
 	m.syncActiveQueue()
 	m.Chat.IsPastingImage = false
 	m = m.restoreSessionDraft()
-	m.Chat.TextArea.Focus()
+	blinkCmd := m.Chat.TextArea.Focus()
 	m = m.updateLayout()
 	m.syncViewport(0)
 	m.Chat.Viewport.GotoTop()
 
-	return m, tea.Batch(m.retireSessionCmd(oldSess), m.updateTokenCountCmd(), m.renderUncachedCmd())
+	return m, tea.Batch(blinkCmd, m.retireSessionCmd(oldSess), m.updateTokenCountCmd(), m.renderUncachedCmd())
 }
 
 func (m Model) handleSubmit() (tea.Model, tea.Cmd) {

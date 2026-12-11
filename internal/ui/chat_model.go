@@ -5,8 +5,6 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
-	"charm.land/bubbles/v2/textarea"
-	"charm.land/lipgloss/v2"
 	"github.com/sokinpui/coder/internal/types"
 	"github.com/sokinpui/coder/internal/ui/markdown"
 )
@@ -50,7 +48,7 @@ type mdPendingKey struct {
 }
 
 type ChatModel struct {
-	TextArea                 textarea.Model
+	TextArea                 ChatTextArea
 	Viewport                 ChatViewport
 	Spinner                  spinner.Model
 	EventSub                 <-chan types.SessionEvent
@@ -101,20 +99,12 @@ func NewChat(initialInput string) ChatModel {
 	s.Spinner = TypingSpinner
 	s.Style = GeneratingStatusStyle
 
-	ta := textarea.New()
+	ta := NewChatTextArea()
 	ta.Placeholder = "Enter your prompt..."
 	ta.Focus()
 	ta.SetValue(initialInput)
 	ta.CursorEnd()
 	ta.SetHeight(1)
-	ta.Prompt = ""
-	ta.ShowLineNumbers = false
-	ta.CharLimit = 0
-	ta.MaxHeight = 0
-	ta.MaxWidth = 0
-	taStyles := ta.Styles()
-	taStyles.Focused.CursorLine = lipgloss.NewStyle()
-	ta.SetStyles(taStyles)
 
 	return ChatModel{
 		TextArea:               ta,

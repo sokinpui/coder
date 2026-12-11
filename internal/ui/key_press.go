@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/types"
@@ -121,8 +120,7 @@ func (m Model) handleKeyPressQuickView(msg tea.KeyPressMsg) (tea.Model, tea.Cmd,
 	case "esc", "ctrl+c", "enter", "q":
 		m.ActiveOverlay = overlayNone
 		if m.shouldFocusTextArea() {
-			m.Chat.TextArea.Focus()
-			return m, textarea.Blink, true
+			return m, m.Chat.TextArea.Focus(), true
 		}
 		return m, nil, true
 	}
@@ -313,8 +311,7 @@ func (m Model) confirmSelector() (tea.Model, tea.Cmd, bool) {
 	}
 	m.ActiveOverlay = overlayNone
 	if m.shouldFocusTextArea() {
-		m.Chat.TextArea.Focus()
-		return m, textarea.Blink, true
+		return m, m.Chat.TextArea.Focus(), true
 	}
 	return m, nil, true
 }
@@ -326,8 +323,7 @@ func (m Model) cancelSelector() (tea.Model, tea.Cmd, bool) {
 	}
 	m.ActiveOverlay = overlayNone
 	if m.shouldFocusTextArea() {
-		m.Chat.TextArea.Focus()
-		return m, textarea.Blink, true
+		return m, m.Chat.TextArea.Focus(), true
 	}
 	return m, nil, true
 }
@@ -438,14 +434,12 @@ func (m Model) closeConfirmOverlay() (Model, tea.Cmd) {
 	if m.Btw.Active && m.Btw.RestoreAfterConfirm {
 		m.Btw.RestoreAfterConfirm = false
 		m.ActiveOverlay = overlayBtw
-		m.Btw.Input.Focus()
-		return m, textarea.Blink
+		return m, m.Btw.Input.Focus()
 	}
 	m.ActiveOverlay = overlayNone
 	m.syncViewportFromDirty(m.streamingTailIndex(m.Session))
 	if m.shouldFocusTextArea() {
-		m.Chat.TextArea.Focus()
-		return m, textarea.Blink
+		return m, m.Chat.TextArea.Focus()
 	}
 	return m, nil
 }

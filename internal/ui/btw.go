@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -20,7 +19,7 @@ type BtwModel struct {
 	RestoreAfterConfirm bool
 	Snapshot            []types.Message
 	Messages            []types.Message
-	Input               textarea.Model
+	Input               ChatTextArea
 	Viewport            viewport.Model
 	StreamSub           <-chan types.StreamChunk
 	CancelFunc          context.CancelFunc
@@ -33,15 +32,9 @@ type BtwModel struct {
 }
 
 func NewBtwModel() BtwModel {
-	ta := textarea.New()
+	ta := NewChatTextArea()
 	ta.Placeholder = "Ask a side question... (Enter / Ctrl+J: send, Esc: close)"
-	ta.Prompt = ""
-	ta.ShowLineNumbers = false
-	ta.CharLimit = 0
 	ta.SetHeight(1)
-	taStyles := ta.Styles()
-	taStyles.Focused.CursorLine = lipgloss.NewStyle()
-	ta.SetStyles(taStyles)
 
 	return BtwModel{
 		Input:       ta,
@@ -199,7 +192,7 @@ func (m Model) openBtwOverlay(initialQuestion string) (Model, tea.Cmd, bool) {
 	m.Btw.Active = true
 	m.Btw.Snapshot = snapshot
 	m.Btw.layout(m.Width, m.Height)
-	m.Btw.Input.Focus()
+	blinkCmd := m.Btw.Input.Focus()
 	m.Btw.refreshViewport(m.Chat.Spinner.View())
 
 	m.ActiveOverlay = overlayBtw
@@ -208,7 +201,7 @@ func (m Model) openBtwOverlay(initialQuestion string) (Model, tea.Cmd, bool) {
 
 	q := strings.TrimSpace(initialQuestion)
 	if q == "" {
-		return m, textarea.Blink, true
+		return m, blinkCmd, true
 	}
 
 	newModel, cmd := m.submitBtwQuestion(q)
@@ -244,7 +237,7 @@ func (m Model) submitBtwQuestion(question string) (Model, tea.Cmd) {
 		})
 		m.Btw.AutoScroll = true
 		m.Btw.refreshViewport(m.Chat.Spinner.View())
-		return m, textarea.Blink
+		return m, m.Btw.Input.Focus()
 	}
 
 	m.Btw.CancelFunc = cancel
@@ -257,7 +250,7 @@ func (m Model) submitBtwQuestion(question string) (Model, tea.Cmd) {
 	return m, tea.Batch(
 		listenForBtwChunks(sub),
 		m.Chat.Spinner.Tick,
-		textarea.Blink,
+		m.Btw.Input.Focus(),
 	)
 }
 
@@ -265,8 +258,7 @@ func (m Model) closeBtwOverlay() (Model, tea.Cmd) {
 	m.Btw.reset()
 	m.ActiveOverlay = overlayNone
 	if m.shouldFocusTextArea() {
-		m.Chat.TextArea.Focus()
-		return m, textarea.Blink
+		return m, m.Chat.TextArea.Focus()
 	}
 	return m, nil
 }
@@ -294,7 +286,7 @@ func (m Model) handleKeyPressBtw(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool)
 				Content: "Interrupted by user.",
 			})
 			m.Btw.refreshViewport(m.Chat.Spinner.View())
-			return m, textarea.Blink, true
+			return m, m.Btw.Input.Focus(), true
 		}
 		newModel, cmd := m.closeBtwOverlay()
 		return newModel, cmd, true
@@ -337,9 +329,6 @@ func (m Model) handleKeyPressBtw(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool)
 
 	var cmd tea.Cmd
 	m.Btw.Input, cmd = m.Btw.Input.Update(msg)
-	if cleaned := CleanSGRLeakedText(m.Btw.Input.Value()); cleaned != m.Btw.Input.Value() {
-		m.Btw.Input.SetValue(cleaned)
-	}
 	m.Btw.layout(m.Width, m.Height)
 	return m, cmd, true
 }

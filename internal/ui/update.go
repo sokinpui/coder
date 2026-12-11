@@ -1,13 +1,12 @@
 package ui
 
 import (
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 )
 
 func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{
-		textarea.Blink,
+		m.Chat.TextArea.Focus(),
 		tea.RequestBackgroundColor,
 		fetchModelsCmd(m.Session.GetConfig()),
 		m.Chat.Spinner.Tick,
@@ -25,6 +24,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd  tea.Cmd
 		cmds []tea.Cmd
 	)
+
+	if blinkMsg, ok := msg.(textAreaBlinkMsg); ok {
+		if m.Chat.TextArea.Focused() && blinkMsg.id == m.Chat.TextArea.id {
+			m.Chat.TextArea, cmd = m.Chat.TextArea.Update(blinkMsg)
+			if cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		}
+		if m.Btw.Active && m.Btw.Input.Focused() && blinkMsg.id == m.Btw.Input.id {
+			m.Btw.Input, cmd = m.Btw.Input.Update(blinkMsg)
+			if cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		}
+		return m, tea.Batch(cmds...)
+	}
 
 	if wheelMsg, ok := msg.(MouseWheelScrollMsg); ok {
 		return m.handleWheelScroll(wheelMsg.Lines)
@@ -123,7 +138,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m, cmd = m.updateComponents(msg)
 	cmds = append(cmds, cmd)
 
-	if !isScrollOnly {
+	shouldUpdateInput := false
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg, PasteResultMsg, tea.WindowSizeMsg:
+		shouldUpdateInput = true
+	}
+
+	if shouldUpdateInput && !isScrollOnly {
 		m = m.updatePalette()
 		m = m.updateLayout()
 	}

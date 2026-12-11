@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/engine"
@@ -72,8 +71,7 @@ func (m Model) openGenericSelector(cfg SelectorConfig) (Model, tea.Cmd) {
 		onCancel = func(mod Model) (tea.Model, tea.Cmd) {
 			mod.ActiveOverlay = overlayNone
 			if mod.shouldFocusTextArea() {
-				mod.Chat.TextArea.Focus()
-				return mod, textarea.Blink
+				return mod, mod.Chat.TextArea.Focus()
 			}
 			return mod, nil
 		}
@@ -120,10 +118,11 @@ func (m Model) openModelSelector(initialQuery string) (Model, tea.Cmd) {
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
 			if primary == nil {
 				mod.ActiveOverlay = overlayNone
+				var blinkCmd tea.Cmd
 				if mod.shouldFocusTextArea() {
-					mod.Chat.TextArea.Focus()
+					blinkCmd = mod.Chat.TextArea.Focus()
 				}
-				return mod, textarea.Blink
+				return mod, blinkCmd
 			}
 
 			modelName := primary.ID
@@ -135,10 +134,11 @@ func (m Model) openModelSelector(initialQuery string) (Model, tea.Cmd) {
 			mod.ActiveOverlay = overlayNone
 			mod.syncViewportFromDirty(max(0, len(mod.Session.GetMessages())-2))
 			mod.Chat.Viewport.GotoBottom()
+			var blinkCmd tea.Cmd
 			if mod.shouldFocusTextArea() {
-				mod.Chat.TextArea.Focus()
+				blinkCmd = mod.Chat.TextArea.Focus()
 			}
-			return mod, textarea.Blink
+			return mod, blinkCmd
 		},
 	})
 
@@ -177,10 +177,11 @@ func (m Model) openReasoningSelector() (Model, tea.Cmd) {
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
 			if primary == nil {
 				mod.ActiveOverlay = overlayNone
+				var blinkCmd tea.Cmd
 				if mod.shouldFocusTextArea() {
-					mod.Chat.TextArea.Focus()
+					blinkCmd = mod.Chat.TextArea.Focus()
 				}
-				return mod, textarea.Blink
+				return mod, blinkCmd
 			}
 
 			effort := primary.ID
@@ -192,10 +193,11 @@ func (m Model) openReasoningSelector() (Model, tea.Cmd) {
 			mod.ActiveOverlay = overlayNone
 			mod.syncViewportFromDirty(max(0, len(mod.Session.GetMessages())-2))
 			mod.Chat.Viewport.GotoBottom()
+			var blinkCmd tea.Cmd
 			if mod.shouldFocusTextArea() {
-				mod.Chat.TextArea.Focus()
+				blinkCmd = mod.Chat.TextArea.Focus()
 			}
-			return mod, textarea.Blink
+			return mod, blinkCmd
 		},
 	})
 }
@@ -237,10 +239,11 @@ func (m Model) openModeSelector() (Model, tea.Cmd) {
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
 			if primary == nil || primary.ID == mod.Session.GetMode() {
 				mod.ActiveOverlay = overlayNone
+				var blinkCmd tea.Cmd
 				if mod.shouldFocusTextArea() {
-					mod.Chat.TextArea.Focus()
+					blinkCmd = mod.Chat.TextArea.Focus()
 				}
-				return mod, textarea.Blink
+				return mod, blinkCmd
 			}
 
 			mod.ActiveOverlay = overlayNone
@@ -274,10 +277,11 @@ func (m Model) openFileListSelector(title, placeholder string, paths []string, o
 			}
 			mod.ActiveOverlay = overlayNone
 			if len(picked) == 0 {
+				var blinkCmd tea.Cmd
 				if mod.shouldFocusTextArea() {
-					mod.Chat.TextArea.Focus()
+					blinkCmd = mod.Chat.TextArea.Focus()
 				}
-				return mod, textarea.Blink
+				return mod, blinkCmd
 			}
 			return onApply(mod, picked)
 		},
@@ -329,8 +333,7 @@ func (m Model) openHistorySelector(initialTab int) (Model, tea.Cmd) {
 			mod.Selector.IsSearching = false
 			mod.Selector.SearchInput.Blur()
 			if mod.shouldFocusTextArea() {
-				mod.Chat.TextArea.Focus()
-				return mod, textarea.Blink
+				return mod, mod.Chat.TextArea.Focus()
 			}
 			return mod, nil
 		},
@@ -423,10 +426,11 @@ func (m Model) openTemplateSelector() (Model, tea.Cmd) {
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
 			mod.ActiveOverlay = overlayNone
 			if primary == nil {
+				var blinkCmd tea.Cmd
 				if mod.shouldFocusTextArea() {
-					mod.Chat.TextArea.Focus()
+					blinkCmd = mod.Chat.TextArea.Focus()
 				}
-				return mod, textarea.Blink
+				return mod, blinkCmd
 			}
 			if tmpl, ok := primary.Data.(templates.Template); ok {
 				cmdOut, _ := mod.Session.ExecuteCommand("/template " + tmpl.Name)
@@ -434,10 +438,11 @@ func (m Model) openTemplateSelector() (Model, tea.Cmd) {
 					return mod.submitPrompt(cmdOut.SubmitPrompt)
 				}
 			}
+			var blinkCmd tea.Cmd
 			if mod.shouldFocusTextArea() {
-				mod.Chat.TextArea.Focus()
+				blinkCmd = mod.Chat.TextArea.Focus()
 			}
-			return mod, textarea.Blink
+			return mod, blinkCmd
 		},
 	})
 }
@@ -495,19 +500,21 @@ func (m Model) openSkillsSelector() (Model, tea.Cmd) {
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
 			mod.ActiveOverlay = overlayNone
 			if primary == nil {
+				var blinkCmd tea.Cmd
 				if mod.shouldFocusTextArea() {
-					mod.Chat.TextArea.Focus()
+					blinkCmd = mod.Chat.TextArea.Focus()
 				}
-				return mod, textarea.Blink
+				return mod, blinkCmd
 			}
 			if sk, ok := primary.Data.(skills.Skill); ok {
 				mod.Chat.TextArea.SetValue("@ " + commands.FormatArg(sk.Path) + " ")
 				mod.Chat.TextArea.CursorEnd()
 			}
+			var blinkCmd tea.Cmd
 			if mod.shouldFocusTextArea() {
-				mod.Chat.TextArea.Focus()
+				blinkCmd = mod.Chat.TextArea.Focus()
 			}
-			return mod, textarea.Blink
+			return mod, blinkCmd
 		},
 	})
 }
