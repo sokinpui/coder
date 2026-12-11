@@ -473,26 +473,9 @@ func (m Model) handleKeyPressIdle(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool
 		return m, nil, true
 
 	case "enter":
-		totalItems := len(m.Chat.PaletteFilteredCommands) + len(m.Chat.PaletteFilteredArguments)
-		if m.Chat.ShowPalette && totalItems == 1 {
-			var selectedItem string
-			isArgument := false
-			if len(m.Chat.PaletteFilteredCommands) == 1 {
-				selectedItem = m.Chat.PaletteFilteredCommands[0]
-			} else {
-				selectedItem = m.Chat.PaletteFilteredArguments[0]
-				isArgument = true
-			}
-
-			m.Chat.TextArea.SetValue(insertPaletteItem(m.Chat.TextArea.Value(), selectedItem, isArgument))
-			m.Chat.TextArea.CursorEnd()
-			m.Chat.ShowPalette = false
-			model, cmd := m.handleSubmit()
-			return model, cmd, true
-		}
-
 		// Smart enter: submit if it's a command.
 		if commands.IsCommand(m.Chat.TextArea.Value()) {
+			m.Chat.ShowPalette = false
 			model, cmd := m.handleSubmit()
 			return model, cmd, true
 		}
