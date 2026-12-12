@@ -128,6 +128,7 @@ func (m Model) handleKeyPressGenerating(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 	if m.canInputWhileStreaming() && keyStr == "enter" {
 		input := m.Chat.TextArea.Value()
 		if commands.IsCommand(input) {
+			input = completeCommandInput(input, m.AvailableCommands)
 			if cmdName, args, isCmd := commands.ParseCommand(input); isCmd && cmdName == "queue" {
 				_ = args
 				m.resetInput()
@@ -172,6 +173,9 @@ func (m Model) handleKeyPressGenerating(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 			input := m.Chat.TextArea.Value()
 			if strings.TrimSpace(input) == "" {
 				return m, nil, true
+			}
+			if commands.IsCommand(input) {
+				input = completeCommandInput(input, m.AvailableCommands)
 			}
 			if cmdName, args, isCmd := commands.ParseCommand(input); isCmd && cmdName == "queue" {
 				m.resetInput()

@@ -286,7 +286,7 @@ func (cp *CommandPaletteModel) resolveSubmitCommand(m Model) string {
 				return replacePrefix + commands.FormatArg(argVal)
 			}
 		}
-		return cmdLine
+		return completeCommandInput(cmdLine, m.AvailableCommands)
 	}
 
 	if len(cp.Items) > 0 && !cp.Items[0].IsArg && cp.Cursor >= 0 && cp.Cursor < len(cp.Items) {
@@ -296,7 +296,7 @@ func (cp *CommandPaletteModel) resolveSubmitCommand(m Model) string {
 		}
 	}
 
-	return normalizePaletteCommandLine(raw)
+	return completeCommandInput(normalizePaletteCommandLine(raw), m.AvailableCommands)
 }
 
 func normalizePaletteCommandLine(raw string) string {

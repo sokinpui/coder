@@ -101,6 +101,7 @@ func (m Model) submitInput(input string, resetTextArea bool) (tea.Model, tea.Cmd
 		return m.submitPrompt(input)
 	}
 
+	input = completeCommandInput(input, m.AvailableCommands)
 	m.Chat.ShowPalette = false
 
 	if model, cmd, handled := m.handleUICommand(input, resetTextArea); handled {
@@ -152,6 +153,44 @@ func (m Model) submitInput(input string, resetTextArea bool) (tea.Model, tea.Cmd
 	}
 
 	return m, tea.Batch(m.updateTokenCountCmd(), m.renderUncachedCmd(), themeCmd)
+}
+
+func completeCommandInput(input string, available []string) string {
+	if len(available) == 0 || !strings.HasPrefix(input, "/") {
+		return input
+	}
+
+	cmdName, args, isCmd := commands.ParseCommand(input)
+	if !isCmd || cmdName == "@" || cmdName == "!" {
+		return input
+	}
+
+	if cmdName != "" && isExactCommandName(available, cmdName) {
+		return input
+	}
+
+	sorted := append([]string(nil), available...)
+	sort.Strings(sorted)
+
+	var match string
+	if cmdName == "" {
+		match = sorted[0]
+	} else {
+		for _, candidate := range sorted {
+			if hasPrefixFold(candidate, cmdName) {
+				match = candidate
+				break
+			}
+		}
+	}
+
+	if match == "" {
+		return input
+	}
+	if args == "" {
+		return "/" + match
+	}
+	return "/" + match + " " + args
 }
 
 func (m Model) submitPrompt(prompt string) (tea.Model, tea.Cmd) {
