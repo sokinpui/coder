@@ -12,7 +12,7 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.Chat.CtrlCPressed = false
 	}
 
-	if m.Chat.Selection.Active && keyStr == "esc" {
+	if m.ActiveOverlay == overlayNone && m.Chat.Selection.Active && keyStr == "esc" {
 		m.Chat.Selection.Active = false
 		m.Chat.Selection.Dragging = false
 		return m, nil, true
@@ -117,16 +117,59 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 
 func (m Model) handleKeyPressQuickView(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	switch msg.String() {
-	case "esc", "ctrl+c", "enter", "q":
-		m.ActiveOverlay = overlayNone
-		if m.shouldFocusTextArea() {
-			return m, m.Chat.TextArea.Focus(), true
+	case "esc":
+		if m.QuickView != nil && m.QuickView.Selection.Active {
+			m.QuickView.Selection = TextSelection{}
+			return m, nil, true
+		}
+		return m.closeQuickView()
+	case "ctrl+c", "enter", "q":
+		return m.closeQuickView()
+	case "ctrl+u":
+		if m.QuickView != nil {
+			m.QuickView.Viewport.HalfPageUp()
+		}
+		return m, nil, true
+	case "ctrl+d":
+		if m.QuickView != nil {
+			m.QuickView.Viewport.HalfPageDown()
+		}
+		return m, nil, true
+	case "ctrl+f":
+		if m.QuickView != nil {
+			m.QuickView.Viewport.PageDown()
+		}
+		return m, nil, true
+	case "ctrl+b":
+		if m.QuickView != nil {
+			m.QuickView.Viewport.PageUp()
+		}
+		return m, nil, true
+	case "g":
+		if m.QuickView != nil {
+			m.QuickView.Viewport.GotoTop()
+		}
+		return m, nil, true
+	case "G":
+		if m.QuickView != nil {
+			m.QuickView.Viewport.GotoBottom()
 		}
 		return m, nil, true
 	}
 
 	cmd := m.QuickView.Update(msg)
 	return m, cmd, true
+}
+
+func (m Model) closeQuickView() (tea.Model, tea.Cmd, bool) {
+	m.ActiveOverlay = overlayNone
+	if m.QuickView != nil {
+		m.QuickView.Selection = TextSelection{}
+	}
+	if m.shouldFocusTextArea() {
+		return m, m.Chat.TextArea.Focus(), true
+	}
+	return m, nil, true
 }
 
 func (m Model) handleKeyPressSelector(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {

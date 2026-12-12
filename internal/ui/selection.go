@@ -62,12 +62,12 @@ func (m Model) handleWheelScroll(lines int) (tea.Model, tea.Cmd) {
 		if m.QuickView == nil {
 			return m, nil
 		}
-		if lines < 0 && m.QuickView.Viewport.YOffset() > 0 {
-			m.QuickView.Viewport.ScrollUp(-lines)
+		if lines < 0 && m.QuickView.Viewport.YOffset > 0 {
+			m.QuickView.Viewport.LineUp(-lines)
 			return m, nil
 		}
 		if lines > 0 && !m.QuickView.Viewport.AtBottom() {
-			m.QuickView.Viewport.ScrollDown(lines)
+			m.QuickView.Viewport.LineDown(lines)
 			return m, nil
 		}
 		return m, nil
@@ -108,35 +108,7 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	mouse := msg.Mouse()
 
 	if m.ActiveOverlay == overlayQuickView {
-		if m.QuickView == nil {
-			return m, nil
-		}
-		switch mEv := msg.(type) {
-		case tea.MouseWheelMsg:
-			if mEv.Button == tea.MouseWheelUp {
-				return m.handleWheelScroll(-1)
-			}
-			if mEv.Button == tea.MouseWheelDown {
-				return m.handleWheelScroll(1)
-			}
-		case tea.MouseClickMsg:
-			if mEv.Button == tea.MouseLeft {
-				quickViewWidth := m.Width * 3 / 4
-				quickViewHeight := m.Height * 3 / 4
-				xStart := (m.Width - quickViewWidth) / 2
-				xEnd := xStart + quickViewWidth
-				yStart := (m.Height - quickViewHeight) / 2
-				yEnd := yStart + quickViewHeight
-				if mouse.X < xStart || mouse.X >= xEnd || mouse.Y < yStart || mouse.Y >= yEnd {
-					m.ActiveOverlay = overlayNone
-					if m.State == stateIdle {
-						return m, m.Chat.TextArea.Focus()
-					}
-					return m, nil
-				}
-			}
-		}
-		return m, nil
+		return m.handleQuickViewMouseMsg(msg)
 	}
 
 	if m.ActiveOverlay != overlayNone {
@@ -244,17 +216,103 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) renderSelectionViewportView() string {
-	vpHeight := m.Chat.Viewport.Height
+func (m Model) handleQuickViewMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if m.QuickView == nil {
+		return m, nil
+	}
+
+	mouse := msg.Mouse()
+	rect := m.quickViewBounds()
+	m.QuickView.EnsureRendered(rect.modalW, rect.vpW, rect.vpH)
+
+	switch mEv := msg.(type) {
+	case tea.MouseWheelMsg:
+		if mEv.Button == tea.MouseWheelUp {
+			return m.handleWheelScroll(-1)
+		}
+		if mEv.Button == tea.MouseWheelDown {
+			return m.handleWheelScroll(1)
+		}
+
+	case tea.MouseClickMsg:
+		if mouse.Button != tea.MouseLeft {
+			return m, nil
+		}
+		if mouse.X < rect.modalX || mouse.X >= rect.modalX+rect.modalW ||
+			mouse.Y < rect.modalY || mouse.Y >= rect.modalY+rect.modalH {
+			m.ActiveOverlay = overlayNone
+			m.QuickView.Selection = TextSelection{}
+			if m.shouldFocusTextArea() {
+				return m, m.Chat.TextArea.Focus()
+			}
+			return m, nil
+		}
+
+		relX := clamp(mouse.X-rect.vpX, 0, max(0, rect.vpW))
+		relY := clamp(mouse.Y-rect.vpY, 0, max(0, rect.vpH-1))
+		absRow := m.QuickView.Viewport.YOffset + relY
+		m.QuickView.Selection = TextSelection{
+			Active:   true,
+			Dragging: true,
+			Start:    SelectionPoint{Row: absRow, Col: relX},
+			End:      SelectionPoint{Row: absRow, Col: relX},
+		}
+		return m, nil
+
+	case tea.MouseMotionMsg:
+		if !m.QuickView.Selection.Dragging {
+			return m, nil
+		}
+		if mouse.Y <= rect.vpY {
+			m.QuickView.Viewport.LineUp(1)
+		} else if mouse.Y >= rect.vpY+rect.vpH-1 {
+			m.QuickView.Viewport.LineDown(1)
+		}
+		relX := clamp(mouse.X-rect.vpX, 0, max(0, rect.vpW))
+		relY := clamp(mouse.Y-rect.vpY, 0, max(0, rect.vpH-1))
+		absRow := m.QuickView.Viewport.YOffset + relY
+		m.QuickView.Selection.End = SelectionPoint{Row: absRow, Col: relX}
+		return m, nil
+
+	case tea.MouseReleaseMsg:
+		if !m.QuickView.Selection.Dragging {
+			return m, nil
+		}
+		relX := clamp(mouse.X-rect.vpX, 0, max(0, rect.vpW))
+		relY := clamp(mouse.Y-rect.vpY, 0, max(0, rect.vpH-1))
+		absRow := m.QuickView.Viewport.YOffset + relY
+		m.QuickView.Selection.End = SelectionPoint{Row: absRow, Col: relX}
+		m.QuickView.Selection.Dragging = false
+		if m.QuickView.Selection.IsEmpty() {
+			m.QuickView.Selection.Active = false
+			return m, nil
+		}
+		text := extractSelectedTextFromLines(m.QuickView.renderedLines, m.QuickView.Selection, m.QuickView.getLineMetaForRow)
+		if strings.TrimSpace(text) == "" {
+			m.QuickView.Selection.Active = false
+			return m, nil
+		}
+		return m.copyTextToClipboard(text)
+	}
+
+	return m, nil
+}
+
+func renderHighlightedViewport(
+	lines []string,
+	yOffset int,
+	vpHeight int,
+	sel TextSelection,
+	getMeta func(row int) (LineMeta, bool),
+) string {
 	if vpHeight <= 0 {
 		return ""
 	}
-	lines := m.Chat.RenderedLines
 	total := len(lines)
-	startRow := clamp(m.Chat.Viewport.YOffset, 0, total)
+	startRow := clamp(yOffset, 0, total)
 	endRow := min(total, startRow+vpHeight)
 
-	startSel, endSel := m.Chat.Selection.Normalize()
+	startSel, endSel := sel.Normalize()
 	var b strings.Builder
 	for i := range vpHeight {
 		if i > 0 {
@@ -266,18 +324,33 @@ func (m Model) renderSelectionViewportView() string {
 		}
 		line := strings.TrimRight(lines[r], "\r")
 		if r >= startSel.Row && r <= endSel.Row {
-			line = m.highlightVisibleRow(r, line, startSel, endSel)
+			line = highlightVisibleRow(r, line, startSel, endSel, getMeta)
 		}
 		b.WriteString(line)
 	}
 	return b.String()
 }
 
-func (m Model) highlightVisibleRow(r int, line string, start, end SelectionPoint) string {
+func (m Model) renderSelectionViewportView() string {
+	return renderHighlightedViewport(
+		m.Chat.RenderedLines,
+		m.Chat.Viewport.YOffset,
+		m.Chat.Viewport.Height,
+		m.Chat.Selection,
+		m.getLineMetaForRow,
+	)
+}
+
+func highlightVisibleRow(
+	r int,
+	line string,
+	start, end SelectionPoint,
+	getMeta func(row int) (LineMeta, bool),
+) string {
 	if line == "" {
 		return line
 	}
-	meta, ok := m.getLineMetaForRow(r)
+	meta, ok := getMeta(r)
 	if ok && meta.IsDecoration {
 		return line
 	}
@@ -322,18 +395,22 @@ func highlightLineRange(line string, sc, ec, lineWidth int) string {
 	return left + "\x1b[7m" + styledMid + "\x1b[27m" + right
 }
 
-func (m Model) extractSelectedText() string {
-	if !m.Chat.Selection.Active || m.Chat.Selection.IsEmpty() || len(m.Chat.RenderedLines) == 0 {
+func extractSelectedTextFromLines(
+	lines []string,
+	sel TextSelection,
+	getMeta func(row int) (LineMeta, bool),
+) string {
+	if !sel.Active || sel.IsEmpty() || len(lines) == 0 {
 		return ""
 	}
 
-	start, end := m.Chat.Selection.Normalize()
-	if start.Row >= len(m.Chat.RenderedLines) {
+	start, end := sel.Normalize()
+	if start.Row >= len(lines) {
 		return ""
 	}
 
 	firstRow := max(0, start.Row)
-	lastRow := min(len(m.Chat.RenderedLines)-1, end.Row)
+	lastRow := min(len(lines)-1, end.Row)
 
 	var sb strings.Builder
 	hasOutput := false
@@ -341,7 +418,7 @@ func (m Model) extractSelectedText() string {
 	pendingBlankLines := 0
 
 	for r := firstRow; r <= lastRow; r++ {
-		line := m.Chat.RenderedLines[r]
+		line := lines[r]
 		plain := ansi.Strip(line)
 		trimmed := strings.TrimRight(plain, " \r\n")
 		if len(trimmed) == 0 {
@@ -351,7 +428,7 @@ func (m Model) extractSelectedText() string {
 			continue
 		}
 
-		meta, ok := m.getLineMetaForRow(r)
+		meta, ok := getMeta(r)
 		if ok && meta.IsDecoration {
 			continue
 		}
@@ -360,6 +437,12 @@ func (m Model) extractSelectedText() string {
 		ec := meta.ContentColEnd
 		if ec <= 0 {
 			ec = ansi.StringWidth(trimmed)
+		}
+		if ec <= meta.ContentColStart {
+			if hasOutput && r < lastRow {
+				pendingBlankLines++
+			}
+			continue
 		}
 		if r == start.Row {
 			sc = max(sc, start.Col)
@@ -403,6 +486,10 @@ func (m Model) extractSelectedText() string {
 	return cleanPlaceholders(sb.String())
 }
 
+func (m Model) extractSelectedText() string {
+	return extractSelectedTextFromLines(m.Chat.RenderedLines, m.Chat.Selection, m.getLineMetaForRow)
+}
+
 func cleanPlaceholders(text string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '\U0010EEEE' || (r >= 0x0300 && r <= 0x036F) {
@@ -418,7 +505,10 @@ func (m Model) copySelectedText() (Model, tea.Cmd) {
 		m.Chat.Selection.Active = false
 		return m, nil
 	}
+	return m.copyTextToClipboard(text)
+}
 
+func (m Model) copyTextToClipboard(text string) (Model, tea.Cmd) {
 	m.StatusBarMessage = "Selected text copied to clipboard"
 	cfg := m.Session.GetConfig()
 	var copyCmdStr string

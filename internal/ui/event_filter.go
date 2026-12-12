@@ -161,13 +161,11 @@ func (filter *sgrSequenceFilter) handleMouse(tm tea.Model, mouseMsg tea.MouseMsg
 	mouse := mouseMsg.Mouse()
 	if _, isMotion := mouseMsg.(tea.MouseMotionMsg); isMotion {
 		main := extractMainModel(tm)
-		if main == nil || !main.Chat.Selection.Dragging {
+		if main == nil || !main.isSelectionDragging() {
 			filter.resetMotion()
 			return nil
 		}
-		vpHeight := main.Chat.Viewport.Height
-		atTopEdge := mouse.Y <= 0 && main.Chat.Viewport.YOffset > 0
-		atBottomEdge := mouse.Y >= vpHeight-1 && !main.Chat.Viewport.AtBottom()
+		atTopEdge, atBottomEdge := main.isSelectionAtScrollEdge(mouse.Y)
 		if !atTopEdge && !atBottomEdge && filter.isDuplicateMotion(mouse.X, mouse.Y) {
 			return nil
 		}
@@ -337,7 +335,7 @@ func canScrollMouse(tm tea.Model, msg tea.MouseMsg) bool {
 			return true
 		}
 		if mouse.Button == tea.MouseWheelUp {
-			return main.QuickView.Viewport.YOffset() > 0
+			return main.QuickView.Viewport.YOffset > 0
 		}
 		return !main.QuickView.Viewport.AtBottom()
 

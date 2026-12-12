@@ -121,6 +121,7 @@ func (m *Model) ClearCache() {
 	}
 	if m.QuickView != nil {
 		m.QuickView.needsRender = true
+		m.QuickView.Selection = TextSelection{}
 	}
 }
 
@@ -494,4 +495,65 @@ func (m *Model) applyActiveTheme() tea.Cmd {
 		m.Chat.Viewport.GotoBottom()
 	}
 	return m.renderUncachedCmd()
+}
+
+type quickViewRect struct {
+	modalX int
+	modalY int
+	modalW int
+	modalH int
+	vpX    int
+	vpY    int
+	vpW    int
+	vpH    int
+}
+
+func (m Model) quickViewBounds() quickViewRect {
+	if m.Width <= 0 || m.Height <= 0 {
+		return quickViewRect{}
+	}
+	modalW := min(m.Width, max(20, m.Width*3/4))
+	modalH := min(m.Height, max(6, m.Height*3/4))
+	modalX := clamp((m.Width-modalW)/2, 0, max(0, m.Width-modalW))
+	modalY := clamp((m.Height-modalH)/2, 0, max(0, m.Height-modalH))
+
+	leftInset := PaletteContainerStyle.GetBorderLeftSize() + PaletteContainerStyle.GetPaddingLeft()
+	topInset := PaletteContainerStyle.GetBorderTopSize() + PaletteContainerStyle.GetPaddingTop()
+
+	vpW := max(1, modalW-PaletteContainerStyle.GetHorizontalFrameSize())
+	vpH := max(1, modalH-PaletteContainerStyle.GetVerticalFrameSize())
+
+	return quickViewRect{
+		modalX: modalX,
+		modalY: modalY,
+		modalW: modalW,
+		modalH: modalH,
+		vpX:    modalX + leftInset,
+		vpY:    modalY + topInset,
+		vpW:    vpW,
+		vpH:    vpH,
+	}
+}
+
+func (m Model) isSelectionDragging() bool {
+	if m.ActiveOverlay == overlayQuickView && m.QuickView != nil {
+		return m.QuickView.Selection.Dragging
+	}
+	if m.ActiveOverlay == overlayNone {
+		return m.Chat.Selection.Dragging
+	}
+	return false
+}
+
+func (m Model) isSelectionAtScrollEdge(mouseY int) (bool, bool) {
+	if m.ActiveOverlay == overlayQuickView && m.QuickView != nil {
+		rect := m.quickViewBounds()
+		atTop := mouseY <= rect.vpY && m.QuickView.Viewport.YOffset > 0
+		atBottom := mouseY >= rect.vpY+rect.vpH-1 && !m.QuickView.Viewport.AtBottom()
+		return atTop, atBottom
+	}
+	vpHeight := m.Chat.Viewport.Height
+	atTop := mouseY <= 0 && m.Chat.Viewport.YOffset > 0
+	atBottom := mouseY >= vpHeight-1 && !m.Chat.Viewport.AtBottom()
+	return atTop, atBottom
 }

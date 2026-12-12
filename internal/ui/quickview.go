@@ -1,25 +1,30 @@
 package ui
 
 import (
-	"github.com/sokinpui/coder/internal/types"
-	"github.com/sokinpui/coder/internal/ui/markdown"
 	"strings"
 
-	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/sokinpui/coder/internal/types"
+	"github.com/sokinpui/coder/internal/ui/markdown"
 )
 
 type QuickViewModel struct {
-	Viewport        viewport.Model
+	Viewport        ChatViewport
 	GlamourRenderer *markdown.Renderer
+	Selection       TextSelection
 	messages        []types.Message
+	renderedLines   []string
+	lineMetas       []LineMeta
+	modalWidth      int
+	lastWidth       int
+	lastHeight      int
 	needsRender     bool
 }
 
 func NewQuickView() *QuickViewModel {
-	vp := viewport.New(viewport.WithWidth(80), viewport.WithHeight(20)) // Initial size, will be updated
 	return &QuickViewModel{
-		Viewport:    vp,
+		Viewport:    NewChatViewport(80, 20),
 		needsRender: false,
 	}
 }
@@ -27,6 +32,69 @@ func NewQuickView() *QuickViewModel {
 func (m *QuickViewModel) SetMessages(messages []types.Message) {
 	m.messages = messages
 	m.needsRender = true
+}
+
+func (m *QuickViewModel) EnsureRendered(modalW, vpW, vpH int) {
+	m.modalWidth = modalW
+	m.Viewport.Width = vpW
+	m.Viewport.Height = vpH
+
+	if !m.needsRender && m.lastWidth == vpW && m.lastHeight == vpH {
+		return
+	}
+
+	widthChanged := m.lastWidth != vpW
+	m.renderedLines, m.lineMetas = m.renderLinesAndMetas(vpW)
+	m.Viewport.SetLines(m.renderedLines)
+	if widthChanged {
+		m.Selection = TextSelection{}
+	}
+	if m.needsRender {
+		m.Viewport.GotoTop()
+	} else {
+		m.Viewport.SetYOffset(m.Viewport.YOffset)
+	}
+	m.lastWidth = vpW
+	m.lastHeight = vpH
+	m.needsRender = false
+}
+
+func (m *QuickViewModel) renderLinesAndMetas(vpWidth int) ([]string, []LineMeta) {
+	var allLines []string
+	var allMetas []LineMeta
+
+	for i, msg := range m.messages {
+		rendered := RenderMessage(msg, vpWidth, m.GlamourRenderer)
+		if rendered == "" {
+			continue
+		}
+		normalized := strings.ReplaceAll(rendered, "\r\n", "\n")
+		rawLines := strings.Split(normalized, "\n")
+		expanded := make([]string, len(rawLines))
+		for j, l := range rawLines {
+			l = strings.TrimRight(l, "\r")
+			if strings.Contains(l, "\t") {
+				l = markdown.ExpandTabs(l, 4)
+			}
+			if vpWidth > 0 && ansi.StringWidth(l) > vpWidth {
+				l = ansi.Truncate(l, vpWidth, "")
+			}
+			expanded[j] = l
+		}
+
+		metas := buildLineMetasForMessage(msg, i, expanded, vpWidth, false, true)
+		allLines = append(allLines, expanded...)
+		allMetas = append(allMetas, metas...)
+	}
+
+	return allLines, allMetas
+}
+
+func (m *QuickViewModel) getLineMetaForRow(row int) (LineMeta, bool) {
+	if row < 0 || row >= len(m.lineMetas) {
+		return LineMeta{}, false
+	}
+	return m.lineMetas[row], true
 }
 
 func (m *QuickViewModel) Init() tea.Cmd {
@@ -39,19 +107,20 @@ func (m *QuickViewModel) Update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (m *QuickViewModel) renderContent() string {
-	var parts []string
-	for _, msg := range m.messages {
-		rendered := RenderMessage(msg, m.Viewport.Width(), m.GlamourRenderer)
-		if rendered != "" {
-			parts = append(parts, rendered)
-		}
-	}
-	return strings.Join(parts, "\n")
-}
-
 func (m *QuickViewModel) View() string {
-	return PaletteContainerStyle.Render(m.Viewport.View())
+	var vpView string
+	if m.Selection.Active && !m.Selection.IsEmpty() {
+		vpView = renderHighlightedViewport(
+			m.renderedLines,
+			m.Viewport.YOffset,
+			m.Viewport.Height,
+			m.Selection,
+			m.getLineMetaForRow,
+		)
+	} else {
+		vpView = m.Viewport.View()
+	}
+	return PaletteContainerStyle.Width(m.modalWidth).Render(vpView)
 }
 
 type QuickViewOverlay struct{}
@@ -61,18 +130,9 @@ func (f *QuickViewOverlay) IsVisible(main *Model) bool {
 }
 
 func (f *QuickViewOverlay) View(main *Model) string {
-	quickViewWidth := main.Width * 3 / 4
-	quickViewHeight := main.Height * 3 / 4
-
-	main.QuickView.Viewport.SetWidth(quickViewWidth - PaletteContainerStyle.GetHorizontalFrameSize())
-	main.QuickView.Viewport.SetHeight(quickViewHeight - PaletteContainerStyle.GetVerticalFrameSize())
+	rect := main.quickViewBounds()
 	main.QuickView.GlamourRenderer = main.GlamourRenderer
-
-	if main.QuickView.needsRender {
-		main.QuickView.Viewport.SetContent(main.QuickView.renderContent())
-		main.QuickView.Viewport.GotoTop()
-		main.QuickView.needsRender = false
-	}
+	main.QuickView.EnsureRendered(rect.modalW, rect.vpW, rect.vpH)
 
 	quickViewContent := main.QuickView.View()
 	if quickViewContent == "" {
