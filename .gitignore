@@ -6,3 +6,5 @@ context/
 .github/copilot-instructions.md
 *.pdf
 out/
+
+coder-desktop/
