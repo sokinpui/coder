@@ -18,14 +18,27 @@ func sendSessionEvent(ctx context.Context, ch chan<- types.SessionEvent, ev type
 	}
 }
 
+func (s *Session) markStreamFinished(seq uint64) {
+	s.mu.Lock()
+	if s.streamSeq == seq {
+		s.cancelFunc = nil
+		s.isStreaming = false
+	}
+	s.mu.Unlock()
+}
+
 func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	runCtx = pdf.WithSessionID(runCtx, s.ID)
 	if s.Config != nil {
 		runCtx = pdf.WithMode(runCtx, s.Config.PDFMode)
 	}
+	s.mu.Lock()
+	s.streamSeq++
+	seq := s.streamSeq
 	s.cancelFunc = cancel
 	s.isStreaming = true
+	s.mu.Unlock()
 
 	chunkChan := make(chan AgentStreamChunk, 100)
 	eventChan := make(chan types.SessionEvent, 100)
@@ -37,12 +50,23 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 	}()
 
 	go func() {
-		defer close(eventChan)
+		defer func() {
+			s.markStreamFinished(seq)
+			cancel()
+			close(eventChan)
+		}()
 
 		var currentToolGroupID string
 		for {
 			select {
 			case <-runCtx.Done():
+				s.mu.Lock()
+				if s.streamSeq == seq {
+					s.cancelFunc = nil
+					s.isStreaming = false
+					s.sealOpenToolCallsLocked("Interrupted by user.")
+				}
+				s.mu.Unlock()
 				select {
 				case eventChan <- types.SessionEvent{
 					Kind:  types.EventError,
@@ -53,6 +77,13 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 				return
 			case chunk, ok := <-chunkChan:
 				if !ok {
+					s.mu.Lock()
+					if s.streamSeq == seq {
+						s.cancelFunc = nil
+						s.isStreaming = false
+						s.sealOpenToolCallsLocked("Tool call interrupted.")
+					}
+					s.mu.Unlock()
 					sendSessionEvent(runCtx, eventChan, types.SessionEvent{
 						Kind:     types.EventComplete,
 						Messages: s.GetMessages(),

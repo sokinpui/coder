@@ -61,7 +61,7 @@ func (t *EditFileTool) Execute(ctx context.Context, arguments string) (string, e
 		return "", fmt.Errorf("path is required")
 	}
 
-	if !DefaultTracker.HasRead(params.Path) {
+	if !FileTrackerFromContext(ctx).HasRead(params.Path) {
 		return "", fmt.Errorf("guard rejected: you must read %s using read before editing it", params.Path)
 	}
 

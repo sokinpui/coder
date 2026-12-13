@@ -68,7 +68,7 @@ func (t *WriteFileTool) Execute(ctx context.Context, arguments string) (string, 
 		return "", fmt.Errorf("failed to write file %s: %w", params.Path, err)
 	}
 
-	DefaultTracker.MarkRead(params.Path)
+	FileTrackerFromContext(ctx).MarkRead(params.Path)
 	return fmt.Sprintf("Successfully wrote %d bytes to %s", len(params.Content), params.Path), nil
 }
 

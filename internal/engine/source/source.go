@@ -273,3 +273,18 @@ func ResolveFileList(dirs []string, initialFiles []string, exclusions []string) 
 
 	return allFiles, nil
 }
+
+func ScanProjectFiles(customExclusions []string) []string {
+	allExclusions := make([]string, 0, len(Exclusions)+len(customExclusions))
+	allExclusions = append(allExclusions, Exclusions...)
+	allExclusions = append(allExclusions, customExclusions...)
+	items := sf.Run([]string{"."}, "", allExclusions, false)
+	for i, it := range items {
+		p := filepath.ToSlash(it)
+		if info, err := os.Stat(it); err == nil && info.IsDir() {
+			p += "/"
+		}
+		items[i] = p
+	}
+	return items
+}

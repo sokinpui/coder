@@ -23,6 +23,7 @@ type AgentRuntime struct {
 	MaxToolIterations int
 	Registry          *tools.Registry
 	Permissions       *PermissionManager
+	Tracker           *tools.FileTracker
 
 	pendingMu sync.Mutex
 	pending   map[string]chan types.ToolConfirmResponse
@@ -55,6 +56,7 @@ func NewAgentRuntime(cfg *config.Config, registry *tools.Registry) (*AgentRuntim
 		MaxToolIterations: maxIterations,
 		Registry:          registry,
 		Permissions:       NewPermissionManager(toolsMap, registry),
+		Tracker:           tools.NewFileTracker(),
 		pending:           make(map[string]chan types.ToolConfirmResponse),
 	}
 
@@ -101,6 +103,10 @@ func emitStreamChunk(ctx context.Context, ch chan<- AgentStreamChunk, chunk Agen
 
 func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string, messages []types.Message, streamChan chan<- AgentStreamChunk) {
 	defer close(streamChan)
+
+	if ar.Tracker != nil {
+		ctx = tools.WithFileTracker(ctx, ar.Tracker)
+	}
 
 	currentMessages := append([]types.Message(nil), messages...)
 	maxIterations := ar.MaxToolIterations

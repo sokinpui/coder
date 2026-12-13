@@ -114,8 +114,8 @@ type (
 		sessID string
 		err    error
 	}
-	pasteResultMsg      = PasteResultMsg
-	shellFinishedMsg    struct {
+	pasteResultMsg   = PasteResultMsg
+	shellFinishedMsg struct {
 		cmdStr string
 		output string
 		err    error

@@ -83,10 +83,10 @@ func (t *ReadFileTool) ExecuteWithImages(ctx context.Context, arguments string) 
 	}
 
 	if isImageExt(ext) {
-		return t.readImage(params.Path)
+		return t.readImage(ctx, params.Path)
 	}
 
-	return t.readText(params.Path)
+	return t.readText(ctx, params.Path)
 }
 
 func (t *ReadFileTool) readPDF(ctx context.Context, path, pages string) (string, []types.Message, error) {
@@ -97,7 +97,7 @@ func (t *ReadFileTool) readPDF(ctx context.Context, path, pages string) (string,
 			return "", nil, fmt.Errorf("failed to render PDF %s: %w", path, err)
 		}
 
-		DefaultTracker.MarkRead(path)
+		FileTrackerFromContext(ctx).MarkRead(path)
 		meta, _ := types.ParsePDFMetadata(msg.Content)
 		return fmt.Sprintf("Successfully rendered PDF %s (%d page(s))", path, meta.PageCount), []types.Message{msg}, nil
 	}
@@ -107,12 +107,12 @@ func (t *ReadFileTool) readPDF(ctx context.Context, path, pages string) (string,
 		return "", nil, fmt.Errorf("failed to read PDF %s: %w", path, err)
 	}
 
-	DefaultTracker.MarkRead(path)
+	FileTrackerFromContext(ctx).MarkRead(path)
 	meta, _ := types.ParsePDFMetadata(msg.Content)
 	return fmt.Sprintf("Successfully attached PDF %s (%d bytes)", path, meta.Size), []types.Message{msg}, nil
 }
 
-func (t *ReadFileTool) readImage(path string) (string, []types.Message, error) {
+func (t *ReadFileTool) readImage(ctx context.Context, path string) (string, []types.Message, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", nil, err
@@ -122,7 +122,7 @@ func (t *ReadFileTool) readImage(path string) (string, []types.Message, error) {
 		return "", nil, fmt.Errorf("image file %s is empty", path)
 	}
 
-	DefaultTracker.MarkRead(path)
+	FileTrackerFromContext(ctx).MarkRead(path)
 
 	imgMsg := types.Message{
 		Type:    types.ImageMessage,
@@ -147,7 +147,7 @@ func storeImagePath(path string) string {
 	return filepath.ToSlash(absPath)
 }
 
-func (t *ReadFileTool) readText(path string) (string, []types.Message, error) {
+func (t *ReadFileTool) readText(ctx context.Context, path string) (string, []types.Message, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", nil, err
@@ -165,7 +165,7 @@ func (t *ReadFileTool) readText(path string) (string, []types.Message, error) {
 		return "", nil, fmt.Errorf("cannot read %s: not a valid plain text file", path)
 	}
 
-	DefaultTracker.MarkRead(path)
+	FileTrackerFromContext(ctx).MarkRead(path)
 	if len(data) == 0 {
 		return "(empty file)", nil, nil
 	}

@@ -12,10 +12,30 @@ func init() {
 }
 
 type ItfResult struct {
+	Created       []string
+	Modified      []string
+	Renamed       []string
+	Deleted       []string
+	Failed        []string
+	Message       string
 	Summary       string
 	AffectedFiles []string
 	Raw           map[string][]string
 	Success       bool
+}
+
+func (r ItfResult) FileApplyResult() *types.FileApplyResult {
+	return &types.FileApplyResult{
+		Created:       append([]string(nil), r.Created...),
+		Modified:      append([]string(nil), r.Modified...),
+		Renamed:       append([]string(nil), r.Renamed...),
+		Deleted:       append([]string(nil), r.Deleted...),
+		Failed:        append([]string(nil), r.Failed...),
+		AffectedFiles: append([]string(nil), r.AffectedFiles...),
+		Message:       r.Message,
+		Summary:       r.Summary,
+		Success:       r.Success,
+	}
 }
 
 // Use itf to apply file operations
@@ -33,7 +53,8 @@ func ExecuteItf(content string, args string) ItfResult {
 
 	results, err := itf.Apply(content, config)
 	if err != nil {
-		return ItfResult{Summary: "Error applying changes: " + err.Error(), Success: false}
+		msg := "Error applying changes: " + err.Error()
+		return ItfResult{Message: msg, Summary: msg, Success: false}
 	}
 
 	var affectedFiles []string
@@ -49,7 +70,12 @@ func ExecuteItf(content string, args string) ItfResult {
 
 	summary := itf.FormatResult(results)
 	if summary == "" {
-		return ItfResult{Summary: "No changes applied.", Raw: results, Success: true}
+		summary = "No changes applied."
+	}
+
+	var msg string
+	if m := results["Message"]; len(m) > 0 {
+		msg = m[0]
 	}
 
 	// Remove duplicates
@@ -63,6 +89,12 @@ func ExecuteItf(content string, args string) ItfResult {
 	}
 
 	return ItfResult{
+		Created:       results["Created"],
+		Modified:      results["Modified"],
+		Renamed:       results["Renamed"],
+		Deleted:       results["Deleted"],
+		Failed:        results["Failed"],
+		Message:       msg,
 		Summary:       summary,
 		AffectedFiles: uniqueFiles,
 		Raw:           results,
@@ -87,10 +119,19 @@ func itfCmd(args string, s SessionController) (CommandOutput, bool) {
 	}
 
 	if !found {
-		return CommandOutput{Type: types.MessagesUpdated, Payload: "No AI response found to pipe to itf."}, false
+		msg := "No AI response found to pipe to itf."
+		return CommandOutput{
+			Type:      types.MessagesUpdated,
+			Payload:   msg,
+			FileApply: &types.FileApplyResult{Message: msg, Summary: msg, Success: false},
+		}, false
 	}
 
-	res := ExecuteItf(lastAIResponse, args)
+	return ApplyItf(s, lastAIResponse, args)
+}
+
+func ApplyItf(s SessionController, content string, args string) (CommandOutput, bool) {
+	res := ExecuteItf(content, args)
 	if applier, ok := s.(engine.ChangeApplier); ok {
 		applier.SetLastModifiedFiles(res.AffectedFiles)
 		if len(res.Raw["Created"]) > 0 ||
@@ -107,6 +148,7 @@ func itfCmd(args string, s SessionController) (CommandOutput, bool) {
 			Type:        types.MessagesUpdated,
 			Payload:     res.Summary,
 			IsFileApply: true,
+			FileApply:   res.FileApplyResult(),
 		}, res.Success
 	}
 
@@ -154,5 +196,6 @@ func itfCmd(args string, s SessionController) (CommandOutput, bool) {
 		Type:        types.MessagesUpdated,
 		Payload:     res.Summary,
 		IsFileApply: true,
+		FileApply:   res.FileApplyResult(),
 	}, res.Success
 }

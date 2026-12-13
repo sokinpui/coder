@@ -11,37 +11,92 @@ func init() {
 	registerCommand("undo", undoCmd, "undo last file changes", nil)
 }
 
-func undoCmd(args string, s SessionController) (CommandOutput, bool) {
-	if !s.Capabilities().Has(engine.CapITF) {
-		return CommandOutput{Type: types.MessagesUpdated, Payload: "Unknown command: undo"}, false
-	}
-
-	applier, ok := s.(engine.ChangeApplier)
-	if !ok || !applier.HasAppliedChanges() {
-		return CommandOutput{Type: types.MessagesUpdated, Payload: "No changes have been applied in this session to undo."}, false
-	}
-
+func ExecuteUndo() types.FileApplyResult {
 	itfCfg := &itf.Config{Undo: true}
 	app, err := itf.NewApp(itfCfg)
 	if err != nil {
-		return CommandOutput{Type: types.MessagesUpdated, Payload: "Failed to initialize itf: " + err.Error(), IsFileApplyUndo: true}, false
+		msg := "Failed to initialize itf: " + err.Error()
+		return types.FileApplyResult{Message: msg, Summary: msg, Success: false}
 	}
 
 	summary, err := app.Execute()
 	if err != nil {
-		return CommandOutput{Type: types.MessagesUpdated, Payload: "Error undoing changes: " + err.Error(), IsFileApplyUndo: true}, false
+		msg := "Error undoing changes: " + err.Error()
+		return types.FileApplyResult{Message: msg, Summary: msg, Success: false}
 	}
 
 	if summary.Message == "No undo" {
-		return CommandOutput{Type: types.MessagesUpdated, Payload: "No changes to undo.", IsFileApplyUndo: true}, true
+		return types.FileApplyResult{
+			Message: summary.Message,
+			Summary: "No changes to undo.",
+			Success: true,
+		}
+	}
+
+	var affectedFiles []string
+	affectedFiles = append(affectedFiles, summary.Created...)
+	affectedFiles = append(affectedFiles, summary.Modified...)
+	for _, p := range summary.Renamed {
+		parts := strings.Split(p, " -> ")
+		if len(parts) == 2 {
+			affectedFiles = append(affectedFiles, parts[1])
+		}
+	}
+
+	return types.FileApplyResult{
+		Created:       summary.Created,
+		Modified:      summary.Modified,
+		Renamed:       summary.Renamed,
+		Deleted:       summary.Deleted,
+		Failed:        summary.Failed,
+		AffectedFiles: affectedFiles,
+		Message:       summary.Message,
+		Summary:       itf.FormatSummary(summary),
+		Success:       true,
+	}
+}
+
+func undoCmd(args string, s SessionController) (CommandOutput, bool) {
+	return UndoChanges(s)
+}
+
+func UndoChanges(s SessionController) (CommandOutput, bool) {
+	if !s.Capabilities().Has(engine.CapITF) {
+		msg := "Unknown command: undo"
+		return CommandOutput{
+			Type:      types.MessagesUpdated,
+			Payload:   msg,
+			FileApply: &types.FileApplyResult{Message: msg, Summary: msg, Success: false},
+		}, false
+	}
+
+	applier, ok := s.(engine.ChangeApplier)
+	if !ok || !applier.HasAppliedChanges() {
+		msg := "No changes have been applied in this session to undo."
+		return CommandOutput{
+			Type:      types.MessagesUpdated,
+			Payload:   msg,
+			FileApply: &types.FileApplyResult{Message: msg, Summary: msg, Success: false},
+		}, false
+	}
+
+	res := ExecuteUndo()
+	if !res.Success || res.Message == "No undo" {
+		return CommandOutput{
+			Type:            types.MessagesUpdated,
+			Payload:         res.Summary,
+			IsFileApplyUndo: true,
+			FileApply:       &res,
+		}, res.Success
 	}
 
 	ctxCtrl, hasCtx := s.(engine.ContextController)
 	if !hasCtx {
 		return CommandOutput{
 			Type:            types.MessagesUpdated,
-			Payload:         itf.FormatSummary(summary),
+			Payload:         res.Summary,
 			IsFileApplyUndo: true,
+			FileApply:       &res,
 		}, true
 	}
 
@@ -49,9 +104,9 @@ func undoCmd(args string, s SessionController) (CommandOutput, bool) {
 	contextUpdated := false
 
 	// If we undone a creation, the file is deleted
-	if len(summary.Deleted) > 0 {
+	if len(res.Deleted) > 0 {
 		toRemove := make(map[string]struct{})
-		for _, p := range summary.Deleted {
+		for _, p := range res.Deleted {
 			toRemove[p] = struct{}{}
 		}
 		currentFiles = filterPaths(currentFiles, toRemove)
@@ -59,16 +114,16 @@ func undoCmd(args string, s SessionController) (CommandOutput, bool) {
 	}
 
 	// If we undone a deletion, the file is created (restored)
-	if len(summary.Created) > 0 {
-		currentFiles = AppendUnique(currentFiles, summary.Created)
+	if len(res.Created) > 0 {
+		currentFiles = AppendUnique(currentFiles, res.Created)
 		contextUpdated = true
 	}
 
 	// If we undone a rename
-	if len(summary.Renamed) > 0 {
+	if len(res.Renamed) > 0 {
 		toRemove := make(map[string]struct{})
 		var toAdd []string
-		for _, entry := range summary.Renamed {
+		for _, entry := range res.Renamed {
 			parts := strings.Split(entry, " -> ")
 			if len(parts) == 2 {
 				// In undo, "old -> new" means it was renamed from 'new' back to 'old'
@@ -89,7 +144,8 @@ func undoCmd(args string, s SessionController) (CommandOutput, bool) {
 
 	return CommandOutput{
 		Type:            types.MessagesUpdated,
-		Payload:         itf.FormatSummary(summary),
+		Payload:         res.Summary,
 		IsFileApplyUndo: true,
+		FileApply:       &res,
 	}, true
 }

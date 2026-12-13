@@ -10,14 +10,21 @@ import (
 )
 
 func (s *Session) SetCancelGeneration(cancel context.CancelFunc) {
+	s.mu.Lock()
 	s.cancelGeneration = cancel
+	s.mu.Unlock()
 }
 
 func (s *Session) CancelGeneration() {
-	if s.cancelGeneration != nil {
-		s.cancelGeneration()
-	}
+	s.mu.Lock()
+	cancel := s.cancelGeneration
+	s.cancelGeneration = nil
+	s.activeStreamChan = nil
 	s.isStreaming = false
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 func (s *Session) GetPrompt() []types.Message {
@@ -57,9 +64,12 @@ func (s *Session) StartGeneration() types.Event {
 
 	streamChan := make(chan types.StreamChunk, 100)
 	ctx, cancel := context.WithCancel(context.Background())
-	s.SetCancelGeneration(cancel)
+	s.mu.Lock()
+	s.cancelGeneration = cancel
+	s.activeStreamChan = streamChan
 	s.isStreaming = true
 	s.Runtime.Config = s.config.Coder.ModelConfig()
+	s.mu.Unlock()
 	go s.Runtime.Execute(ctx, instruction, chatMsgs, streamChan)
 
 	s.AddMessages(types.Message{Type: types.AIMessage, Content: ""})

@@ -27,6 +27,7 @@ type Session struct {
 	historyManager     *history.Manager
 	messages           []types.Message
 	cancelGeneration   context.CancelFunc
+	activeStreamChan   chan types.StreamChunk
 	title              string
 	titleGenerated     bool
 	historyFilename    string

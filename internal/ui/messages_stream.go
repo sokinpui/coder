@@ -194,7 +194,6 @@ func (m Model) handleStreamMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if targetSess == nil {
 			return m, nil, true
 		}
-		targetSess.Cancel()
 		delete(m.Chat.SessionSubs, targetSess.GetID())
 
 		messages := targetSess.GetMessages()

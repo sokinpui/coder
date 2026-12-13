@@ -2,15 +2,12 @@ package ui
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/clipboard"
 	"github.com/sokinpui/coder/internal/config"
-	"github.com/sokinpui/coder/internal/project"
+	"github.com/sokinpui/coder/internal/engine/source"
 )
 
 type PasteResultMsg struct {
@@ -40,7 +37,7 @@ func HandlePasteCmd(cfg *config.Config, kittyImage bool, viewportWidth int) tea.
 				ext = ".webp"
 			}
 
-			relPath, err := SaveImageToRepo(data, ext)
+			relPath, err := source.SaveImageToRepo(data, ext)
 			if err != nil {
 				return PasteResultMsg{Err: err}
 			}
@@ -51,7 +48,7 @@ func HandlePasteCmd(cfg *config.Config, kittyImage bool, viewportWidth int) tea.
 		}
 
 		if data, _, err := clipboard.GetImageFromClipboard(); err == nil {
-			if relPath, err := SaveImageToRepo(data, ".png"); err == nil {
+			if relPath, err := source.SaveImageToRepo(data, ".png"); err == nil {
 				if kittyImage {
 					PreprocessKittyImage(data, relPath, viewportWidth)
 				}
@@ -65,24 +62,4 @@ func HandlePasteCmd(cfg *config.Config, kittyImage bool, viewportWidth int) tea.
 		}
 		return PasteResultMsg{IsImage: false, Content: content}
 	}
-}
-
-func SaveImageToRepo(data []byte, ext string) (string, error) {
-	repoRoot := project.Root()
-	imagesDir := filepath.Join(repoRoot, ".coder", "images")
-	if err := os.MkdirAll(imagesDir, 0755); err != nil {
-		return "", fmt.Errorf("could not create images directory: %w", err)
-	}
-	filename := fmt.Sprintf("%d%s", time.Now().UnixNano(), ext)
-	filePath := filepath.Join(imagesDir, filename)
-
-	if err := os.WriteFile(filePath, data, 0644); err != nil {
-		return "", fmt.Errorf("failed to save image file: %w", err)
-	}
-
-	relPath, err := filepath.Rel(repoRoot, filePath)
-	if err != nil {
-		return filePath, nil
-	}
-	return filepath.ToSlash(relPath), nil
 }

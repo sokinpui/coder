@@ -69,6 +69,7 @@ type CommandOutput struct {
 	IsFileApplyUndo bool
 	IsAgentFileRead bool
 	Messages        []types.Message
+	FileApply       *types.FileApplyResult
 }
 
 type ContextController interface {

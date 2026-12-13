@@ -7,8 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/sokinpui/coder/internal/config"
 	tea "charm.land/bubbletea/v2"
+	"github.com/sokinpui/coder/internal/config"
 )
 
 var (

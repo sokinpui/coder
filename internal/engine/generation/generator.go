@@ -64,6 +64,9 @@ type Generator struct {
 }
 
 func New(cfg *config.Config) (*Generator, error) {
+	if cfg == nil {
+		return nil, fmt.Errorf("config cannot be nil")
+	}
 	protocol := cfg.Server.Protocol
 	if protocol == "" {
 		protocol = "chat"

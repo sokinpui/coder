@@ -17,12 +17,12 @@ import (
 )
 
 const (
-	placeholderRune  = "\U0010EEEE"
-	minKittyImageID  = 16
-	maxKittyImageID  = 255
-	kittyIDCount     = maxKittyImageID - minKittyImageID + 1
-	maxCachedImages  = 48
-	maxCachedBytes   = 24 * 1024 * 1024
+	placeholderRune = "\U0010EEEE"
+	minKittyImageID = 16
+	maxKittyImageID = 255
+	kittyIDCount    = maxKittyImageID - minKittyImageID + 1
+	maxCachedImages = 48
+	maxCachedBytes  = 24 * 1024 * 1024
 )
 
 var kittyDiacritics = []rune{

@@ -38,6 +38,7 @@ type Session struct {
 	Instruction     string
 	isStreaming     bool
 	cancelFunc      context.CancelFunc
+	streamSeq       uint64
 	queuedPrompts   []string
 	draftInput      string
 }
@@ -198,6 +199,9 @@ func (s *Session) ReadAgentFiles(input string, rawPaths []string) (commands.Comm
 	if s.Config != nil {
 		ctx = pdf.WithMode(ctx, s.Config.PDFMode)
 	}
+	if s.Runtime != nil && s.Runtime.Tracker != nil {
+		ctx = tools.WithFileTracker(ctx, s.Runtime.Tracker)
+	}
 
 	for i, p := range allPaths {
 		callID := fmt.Sprintf("call_%d_%d", time.Now().UnixNano(), i)
@@ -270,6 +274,9 @@ func (s *Session) Compact(ctx context.Context, focus string) (engine.EngineSessi
 	newSess, err := NewSession(s.Config)
 	if err != nil {
 		return nil, "", err
+	}
+	if s.Runtime != nil && s.Runtime.Tracker != nil && newSess.Runtime != nil {
+		newSess.Runtime.Tracker = s.Runtime.Tracker.Clone()
 	}
 
 	compactMsg := types.Message{
@@ -425,6 +432,15 @@ func (s *Session) LoadConversation(filename string) error {
 	s.queuedPrompts = append([]string(nil), metadata.QueuedPrompts...)
 	s.draftInput = metadata.DraftInput
 	s.mu.Unlock()
+
+	if s.Runtime != nil {
+		if s.Runtime.Tracker == nil {
+			s.Runtime.Tracker = tools.NewFileTracker()
+		} else {
+			s.Runtime.Tracker.Reset()
+		}
+		s.Runtime.Tracker.SeedFromMessages(msgs)
+	}
 
 	if metadata.ModelCode != "" {
 		s.SetModel(metadata.ModelCode)

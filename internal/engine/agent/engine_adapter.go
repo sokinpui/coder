@@ -128,15 +128,19 @@ func (s *Session) TokenCount() int {
 
 func (s *Session) Cancel() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.cancelFunc != nil {
-		s.cancelFunc()
-	}
+	cancel := s.cancelFunc
+	s.cancelFunc = nil
 	s.isStreaming = false
 	s.sealOpenToolCallsLocked("Interrupted by user.")
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 func (s *Session) IsStreaming() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.isStreaming
 }
 
@@ -203,6 +207,9 @@ func (s *Session) Branch(endMessageIndex int) (engine.EngineSession, error) {
 		return nil, err
 	}
 	newSess.Messages = sealOpenToolCalls(s.Messages[:endMessageIndex+1], "Interrupted by user.")
+	if newSess.Runtime != nil && newSess.Runtime.Tracker != nil {
+		newSess.Runtime.Tracker.SeedFromMessages(newSess.Messages)
+	}
 	newSess.Title = fmt.Sprintf("branch of %s", s.Title)
 	newSess.TitleGenerated = true
 	newSess.Instruction = s.Instruction

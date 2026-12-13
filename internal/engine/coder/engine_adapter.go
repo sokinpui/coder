@@ -161,6 +161,19 @@ func (s *Session) AskSideQuestion(ctx context.Context, messages []types.Message)
 	return streamChan, nil
 }
 
+func (s *Session) markStreamFinished(ch chan types.StreamChunk) context.CancelFunc {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.activeStreamChan != ch {
+		return nil
+	}
+	cancel := s.cancelGeneration
+	s.cancelGeneration = nil
+	s.activeStreamChan = nil
+	s.isStreaming = false
+	return cancel
+}
+
 func (s *Session) bridgeStreamEvent(ctx context.Context, ev types.Event) <-chan types.SessionEvent {
 	eventChan := make(chan types.SessionEvent, 100)
 	streamChan, ok := ev.Data.(chan types.StreamChunk)
@@ -170,7 +183,16 @@ func (s *Session) bridgeStreamEvent(ctx context.Context, ev types.Event) <-chan 
 	}
 
 	go func() {
-		defer close(eventChan)
+		var cancel context.CancelFunc
+		defer func() {
+			if extra := s.markStreamFinished(streamChan); extra != nil {
+				extra()
+			}
+			if cancel != nil {
+				cancel()
+			}
+			close(eventChan)
+		}()
 		for {
 			select {
 			case <-ctx.Done():
@@ -178,6 +200,7 @@ func (s *Session) bridgeStreamEvent(ctx context.Context, ev types.Event) <-chan 
 				return
 			case chunk, ok := <-streamChan:
 				if !ok {
+					cancel = s.markStreamFinished(streamChan)
 					eventChan <- types.SessionEvent{
 						Kind:     types.EventComplete,
 						Messages: s.GetMessages(),
@@ -185,6 +208,7 @@ func (s *Session) bridgeStreamEvent(ctx context.Context, ev types.Event) <-chan 
 					return
 				}
 				if chunk.Error != nil {
+					cancel = s.markStreamFinished(streamChan)
 					errorContent := fmt.Sprintf("\n**Error:**\n```\n%v\n```\n", chunk.Error)
 					msgs := s.GetMessages()
 					if len(msgs) > 0 && msgs[len(msgs)-1].Type == types.AIMessage && msgs[len(msgs)-1].Content == "" {

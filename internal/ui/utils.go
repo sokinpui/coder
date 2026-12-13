@@ -3,10 +3,8 @@ package ui
 import (
 	"fmt"
 	"github.com/sokinpui/coder/internal/engine/source"
-	"github.com/sokinpui/coder/pkg/sf"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,17 +15,7 @@ const statusBarMessageDuration = 1 * time.Second
 
 func scanAddFilesCmd(customExclusions []string) tea.Cmd {
 	return func() tea.Msg {
-		allExclusions := append([]string{}, source.Exclusions...)
-		allExclusions = append(allExclusions, customExclusions...)
-		items := sf.Run([]string{"."}, "", allExclusions, false)
-		for i, it := range items {
-			p := filepath.ToSlash(it)
-			if info, err := os.Stat(it); err == nil && info.IsDir() {
-				p += "/"
-			}
-			items[i] = p
-		}
-		return addFilesListResultMsg{items: items}
+		return addFilesListResultMsg{items: source.ScanProjectFiles(customExclusions)}
 	}
 }
 

@@ -2,15 +2,11 @@ package ui
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"net/http"
-	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/config"
 	"github.com/sokinpui/coder/internal/engine"
+	"github.com/sokinpui/coder/internal/engine/generation"
 	"github.com/sokinpui/coder/internal/engine/history"
 	"github.com/sokinpui/coder/internal/types"
 )
@@ -31,36 +27,14 @@ func listenForEvents(sessID string, sub <-chan types.SessionEvent) tea.Cmd {
 
 func fetchModelsCmd(cfg *config.Config) tea.Cmd {
 	return func() tea.Msg {
-		endpoint := strings.TrimSuffix(cfg.Server.URL, "/") + "/models"
-
-		client := &http.Client{Timeout: 10 * time.Second}
-		resp, err := client.Get(endpoint)
+		gen, err := generation.New(cfg)
 		if err != nil {
-			return modelsFetchedMsg{err: fmt.Errorf("failed to reach %s: %w", endpoint, err)}
+			return modelsFetchedMsg{err: err}
 		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != http.StatusOK {
-			return modelsFetchedMsg{err: fmt.Errorf("server returned status %d", resp.StatusCode)}
+		modelIDs, err := gen.ListModels(context.Background())
+		if err != nil {
+			return modelsFetchedMsg{err: err}
 		}
-
-		type openAIModel struct {
-			ID string `json:"id"`
-		}
-		type openAIModelList struct {
-			Data []openAIModel `json:"data"`
-		}
-
-		var result openAIModelList
-		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-			return modelsFetchedMsg{err: fmt.Errorf("error decoding models: %w", err)}
-		}
-
-		modelIDs := make([]string, len(result.Data))
-		for i, m := range result.Data {
-			modelIDs[i] = m.ID
-		}
-
 		return modelsFetchedMsg{models: modelIDs}
 	}
 }
