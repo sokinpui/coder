@@ -13,6 +13,7 @@ import (
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/engine/factory"
 	"github.com/sokinpui/coder/internal/project"
+	"github.com/sokinpui/coder/internal/rpc"
 	"github.com/sokinpui/coder/internal/templates"
 	"github.com/sokinpui/coder/internal/ui"
 	"github.com/sokinpui/coder/pkg/version"
@@ -30,6 +31,8 @@ var (
 	configFlag        bool
 	globalConfig      bool
 	completionShell   string
+	rpcMode           bool
+	workDir           string
 )
 
 func main() {
@@ -61,6 +64,8 @@ func main() {
 	rootCmd.Flags().BoolVar(&configFlag, "config", false, "Edit configuration file")
 	rootCmd.Flags().BoolVarP(&globalConfig, "global", "g", false, "Use with --config to edit global configuration")
 	rootCmd.Flags().StringVar(&completionShell, "completion", "", "Generate autocompletion script (bash, zsh, fish, powershell)")
+	rootCmd.Flags().BoolVar(&rpcMode, "rpc", false, "Start Coder in JSON-RPC 2.0 mode over stdio")
+	rootCmd.Flags().StringVarP(&workDir, "dir", "C", "", "Working directory to run Coder in")
 
 	_ = rootCmd.RegisterFlagCompletionFunc("completion", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return []string{"bash", "zsh", "fish", "powershell"}, cobra.ShellCompDirectiveNoFileComp
@@ -81,6 +86,13 @@ func runCLI(cmd *cobra.Command, args []string) {
 		generateCompletion(cmd, completionShell)
 		return
 	}
+	if workDir != "" {
+		if err := os.Chdir(workDir); err != nil {
+			fmt.Fprintf(os.Stderr, "Error changing directory to %s: %v\n", workDir, err)
+			os.Exit(1)
+		}
+	}
+
 	templates.EnsureBuiltinTemplates()
 
 	if configFlag {
@@ -91,6 +103,23 @@ func runCLI(cmd *cobra.Command, args []string) {
 	mode := engine.ModeCoder
 	if agentMode {
 		mode = engine.ModeAgent
+	}
+
+	if rpcMode {
+		protocolOverride := ""
+		if cmd.Flags().Changed("protocol") {
+			protocolOverride = runProtocol
+		}
+		if err := rpc.ServeStdio(rpc.Options{
+			DefaultMode:      mode,
+			ModelOverride:    runModel,
+			ProtocolOverride: protocolOverride,
+			Instruction:      customInstruction,
+		}); err != nil {
+			fmt.Fprintf(os.Stderr, "Error running RPC server: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	prompt := initialPrompt

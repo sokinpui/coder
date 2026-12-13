@@ -9,8 +9,9 @@ import (
 )
 
 var (
-	initialRoot     string
-	initialRootOnce sync.Once
+	rootMu     sync.Mutex
+	cachedRoot string
+	rootCached bool
 )
 
 func IsGitRepo() bool {
@@ -31,17 +32,28 @@ func FindRepoRoot() (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
+func ResetRoot() {
+	rootMu.Lock()
+	cachedRoot = ""
+	rootCached = false
+	rootMu.Unlock()
+}
+
 func Root() string {
-	initialRootOnce.Do(func() {
-		root, err := FindRepoRoot()
-		if err != nil {
-			cwd, _ := os.Getwd()
-			initialRoot = cwd
-			return
-		}
-		initialRoot = root
-	})
-	return initialRoot
+	rootMu.Lock()
+	defer rootMu.Unlock()
+	if rootCached {
+		return cachedRoot
+	}
+	root, err := FindRepoRoot()
+	if err != nil {
+		cwd, _ := os.Getwd()
+		cachedRoot = cwd
+	} else {
+		cachedRoot = root
+	}
+	rootCached = true
+	return cachedRoot
 }
 
 func DirInfo() string {
