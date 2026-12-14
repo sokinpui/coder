@@ -163,7 +163,7 @@ func (s *Session) ExecuteCommand(input string) (commands.CommandOutput, bool) {
 	}
 	if out.Type == types.ShellExecutionStarted {
 		s.mu.Lock()
-		s.Messages = append(s.Messages, types.Message{Type: types.ShellCmdMessage, Content: input})
+		s.Messages = append(s.Messages, types.Message{ID: types.NewMessageID(), Type: types.ShellCmdMessage, Content: input})
 		s.mu.Unlock()
 		return out, success
 	}
@@ -173,15 +173,16 @@ func (s *Session) ExecuteCommand(input string) (commands.CommandOutput, bool) {
 	cmdGroupID := fmt.Sprintf("cmd_%d", time.Now().UnixNano())
 	msgType := types.CommandMessage
 	s.mu.Lock()
-	s.Messages = append(s.Messages, types.Message{GroupID: cmdGroupID, Type: msgType, Content: input})
+	s.Messages = append(s.Messages, types.Message{ID: types.NewMessageID(), GroupID: cmdGroupID, Type: msgType, Content: input})
 	if success {
-		s.Messages = append(s.Messages, types.Message{GroupID: cmdGroupID, Type: types.CommandResultMessage, Content: out.Payload})
+		s.Messages = append(s.Messages, types.Message{ID: types.NewMessageID(), GroupID: cmdGroupID, Type: types.CommandResultMessage, Content: out.Payload})
 	} else {
-		s.Messages = append(s.Messages, types.Message{GroupID: cmdGroupID, Type: types.CommandErrorResultMessage, Content: out.Payload})
+		s.Messages = append(s.Messages, types.Message{ID: types.NewMessageID(), GroupID: cmdGroupID, Type: types.CommandErrorResultMessage, Content: out.Payload})
 	}
 	if len(out.Messages) > 0 {
 		for _, extraMsg := range out.Messages {
 			extraMsg.GroupID = cmdGroupID
+			types.EnsureMessageID(&extraMsg)
 			s.Messages = append(s.Messages, extraMsg)
 		}
 	}
@@ -230,6 +231,7 @@ func (s *Session) Regenerate(messageIndex int) (<-chan types.SessionEvent, error
 func (s *Session) Submit(ctx context.Context, input string) (<-chan types.SessionEvent, error) {
 	s.mu.Lock()
 	s.Messages = append(s.Messages, types.Message{
+		ID:      types.NewMessageID(),
 		Type:    types.UserMessage,
 		Content: input,
 	})

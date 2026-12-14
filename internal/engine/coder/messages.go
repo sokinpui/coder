@@ -19,18 +19,21 @@ func (s *Session) GetMessages() []types.Message {
 }
 
 func (s *Session) AddMessages(msg ...types.Message) {
+	types.EnsureMessageIDs(msg)
 	s.mu.Lock()
 	s.messages = append(s.messages, msg...)
 	s.mu.Unlock()
 }
 
 func (s *Session) PrependMessages(msg ...types.Message) {
+	types.EnsureMessageIDs(msg)
 	s.mu.Lock()
 	s.messages = append(msg, s.messages...)
 	s.mu.Unlock()
 }
 
 func (s *Session) ReplaceLastMessage(msg types.Message) {
+	types.EnsureMessageID(&msg)
 	s.mu.Lock()
 	if len(s.messages) > 0 {
 		s.messages[len(s.messages)-1] = msg
@@ -45,7 +48,7 @@ func (s *Session) appendToLastAI(delta string) {
 		s.messages[n-1].Content += delta
 		return
 	}
-	s.messages = append(s.messages, types.Message{Type: types.AIMessage, Content: delta})
+	s.messages = append(s.messages, types.Message{ID: types.NewMessageID(), Type: types.AIMessage, Content: delta})
 }
 
 func (s *Session) DeleteMessages(indices []int) {

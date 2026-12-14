@@ -228,6 +228,7 @@ type SessionCapabilities struct {
 }
 
 type RPCMessage struct {
+	ID              string             `json:"id"`
 	Index           int                `json:"index"`
 	GroupID         string             `json:"groupId,omitempty"`
 	Type            int                `json:"type"`

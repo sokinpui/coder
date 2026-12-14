@@ -97,7 +97,7 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 						s.mu.Unlock()
 						return
 					}
-					s.Messages = chunk.Messages
+					s.Messages = mergeStreamMessages(s.Messages, chunk.Messages)
 					s.mu.Unlock()
 				}
 
@@ -132,6 +132,7 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 					} else {
 						currentToolGroupID = fmt.Sprintf("tc_%d", time.Now().UnixNano())
 						s.Messages = append(s.Messages, types.Message{
+							ID:      types.NewMessageID(),
 							GroupID: currentToolGroupID,
 							Type:    types.ToolCallMessage,
 						})
@@ -188,6 +189,7 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 					if !found {
 						currentToolGroupID = fmt.Sprintf("tc_%d", time.Now().UnixNano())
 						s.Messages = append(s.Messages, types.Message{
+							ID:      types.NewMessageID(),
 							GroupID: currentToolGroupID,
 							Type:    types.ToolCallMessage,
 							ToolCalls: []types.ToolCall{
@@ -234,6 +236,7 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 					}
 					if !found {
 						s.Messages = appendToolResultInGroup(s.Messages, currentToolGroupID, types.Message{
+							ID:         types.NewMessageID(),
 							GroupID:    currentToolGroupID,
 							Type:       types.ToolResultMessage,
 							Content:    chunk.ToolOutputChunk,
@@ -267,6 +270,7 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 					}
 					if !found {
 						s.Messages = appendToolResultInGroup(s.Messages, currentToolGroupID, types.Message{
+							ID:         types.NewMessageID(),
 							GroupID:    currentToolGroupID,
 							Type:       types.ToolResultMessage,
 							Content:    chunk.ToolResult.Output,
@@ -274,8 +278,10 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 						})
 					}
 					if len(chunk.ToolResult.Images) > 0 {
+						types.EnsureMessageIDs(chunk.ToolResult.Images)
 						s.Messages = append(s.Messages, chunk.ToolResult.Images...)
 						for imgIdx := len(s.Messages) - len(chunk.ToolResult.Images); imgIdx < len(s.Messages); imgIdx++ {
+							types.EnsureMessageID(&s.Messages[imgIdx])
 							s.Messages[imgIdx].GroupID = currentToolGroupID
 						}
 					}
@@ -300,6 +306,7 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 						s.Messages[len(msgs)-1].Content += chunk.Content
 					} else {
 						s.Messages = append(s.Messages, types.Message{
+							ID:      types.NewMessageID(),
 							Type:    types.AIMessage,
 							Content: chunk.Content,
 						})
@@ -317,6 +324,21 @@ func (s *Session) runAgentLoop(ctx context.Context) (<-chan types.SessionEvent, 
 	}()
 
 	return eventChan, nil
+}
+
+func mergeStreamMessages(prev, next []types.Message) []types.Message {
+	merged := append([]types.Message(nil), next...)
+	for i := range merged {
+		if i < len(prev) &&
+			prev[i].ID != "" &&
+			prev[i].Type == merged[i].Type &&
+			prev[i].GroupID == merged[i].GroupID &&
+			prev[i].ToolCallID == merged[i].ToolCallID {
+			merged[i].ID = prev[i].ID
+		}
+	}
+	types.EnsureMessageIDs(merged)
+	return merged
 }
 
 func (s *Session) SnapshotMessages() ([]types.Message, error) {

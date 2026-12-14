@@ -45,6 +45,7 @@ func toSessionCapabilities(caps engine.Capability) SessionCapabilities {
 
 func toRPCMessage(index int, msg types.Message) RPCMessage {
 	rpcMsg := RPCMessage{
+		ID:              msg.ID,
 		Index:           index,
 		GroupID:         msg.GroupID,
 		Type:            int(msg.Type),

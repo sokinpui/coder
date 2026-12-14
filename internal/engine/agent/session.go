@@ -122,18 +122,21 @@ func (s *Session) SetModel(model string) {
 }
 
 func (s *Session) AddMessages(msg ...types.Message) {
+	types.EnsureMessageIDs(msg)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Messages = append(s.Messages, msg...)
 }
 
 func (s *Session) PrependMessages(msg ...types.Message) {
+	types.EnsureMessageIDs(msg)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Messages = append(msg, s.Messages...)
 }
 
 func (s *Session) ReplaceLastMessage(msg types.Message) {
+	types.EnsureMessageID(&msg)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.Messages) > 0 {
@@ -217,6 +220,7 @@ func (s *Session) ReadAgentFiles(input string, rawPaths []string) (commands.Comm
 			resultContent = fmt.Sprintf("Error: %v", err)
 		}
 		toolResults = append(toolResults, types.Message{
+			ID:         types.NewMessageID(),
 			GroupID:    readGroupID,
 			Type:       types.ToolResultMessage,
 			Content:    resultContent,
@@ -224,17 +228,20 @@ func (s *Session) ReadAgentFiles(input string, rawPaths []string) (commands.Comm
 		})
 		for _, img := range imgs {
 			img.GroupID = readGroupID
+			types.EnsureMessageID(&img)
 			mediaMessages = append(mediaMessages, img)
 		}
 	}
 
 	s.mu.Lock()
 	s.Messages = append(s.Messages, types.Message{
+		ID:      types.NewMessageID(),
 		GroupID: readGroupID,
 		Type:    types.UserMessage,
 		Content: input,
 	})
 	s.Messages = append(s.Messages, types.Message{
+		ID:        types.NewMessageID(),
 		GroupID:   readGroupID,
 		Type:      types.ToolCallMessage,
 		ToolCalls: toolCalls,
@@ -280,6 +287,7 @@ func (s *Session) Compact(ctx context.Context, focus string) (engine.EngineSessi
 	}
 
 	compactMsg := types.Message{
+		ID:      types.NewMessageID(),
 		Type:    types.CompactedSummaryMessage,
 		Content: "<compacted-summary>\n" + summary + "\n</compacted-summary>",
 	}
@@ -374,6 +382,7 @@ func (s *Session) SaveConversation() error {
 		s.mu.Unlock()
 		return nil
 	}
+	types.EnsureMessageIDs(s.Messages)
 	msgsCopy := make([]types.Message, len(s.Messages))
 	copy(msgsCopy, s.Messages)
 

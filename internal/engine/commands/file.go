@@ -271,6 +271,7 @@ func loadImageFile(path string) (types.Message, bool, error) {
 	}
 
 	return types.Message{
+		ID:      types.NewMessageID(),
 		Type:    types.ImageMessage,
 		Content: storeImagePath(path),
 		Data:    data,

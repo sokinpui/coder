@@ -60,6 +60,7 @@ func NewWithMessages(cfg *config.Config, initialMessages []types.Message, mode s
 
 	messages := make([]types.Message, len(initialMessages))
 	copy(messages, initialMessages)
+	types.EnsureMessageIDs(messages)
 
 	cfgCopy := *cfg
 	cfgCopy.Coder.Context.Files = append([]string{}, cfg.Coder.Context.Files...)

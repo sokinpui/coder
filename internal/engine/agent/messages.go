@@ -90,6 +90,7 @@ func sealOpenToolCalls(msgs []types.Message, reason string) []types.Message {
 				tc.Arguments = "{}"
 			}
 			out = appendToolResultInGroup(out, groupID, types.Message{
+				ID:         types.NewMessageID(),
 				GroupID:    groupID,
 				Type:       types.ToolResultMessage,
 				Content:    reason,

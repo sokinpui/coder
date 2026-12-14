@@ -24,7 +24,7 @@ func (s *Session) processInput(input string, silent bool) types.Event {
 	if !commands.IsCommand(input) {
 		// Prompts are never silent
 		// This is a new user prompt.
-		s.messages = append(s.messages, types.Message{Type: types.UserMessage, Content: input})
+		s.messages = append(s.messages, types.Message{ID: types.NewMessageID(), Type: types.UserMessage, Content: input})
 		return s.StartGeneration()
 	}
 
@@ -37,7 +37,7 @@ func (s *Session) processInput(input string, silent bool) types.Event {
 	case types.ShellExecutionStarted:
 		shellGroupID := fmt.Sprintf("shell_%d", time.Now().UnixNano())
 		if !silent {
-			s.messages = append(s.messages, types.Message{GroupID: shellGroupID, Type: types.ShellCmdMessage, Content: input})
+			s.messages = append(s.messages, types.Message{ID: types.NewMessageID(), GroupID: shellGroupID, Type: types.ShellCmdMessage, Content: input})
 		}
 		return types.Event{Type: types.ShellExecutionStarted, Data: cmdOutput.Payload}
 	case types.NoOp:
@@ -57,7 +57,7 @@ func (s *Session) processInput(input string, silent bool) types.Event {
 		} else if cmdOutput.IsShell {
 			msgType = types.ShellCmdMessage
 		}
-		s.messages = append(s.messages, types.Message{GroupID: cmdGroupID, Type: msgType, Content: input})
+		s.messages = append(s.messages, types.Message{ID: types.NewMessageID(), GroupID: cmdGroupID, Type: msgType, Content: input})
 	}
 
 	if cmdSuccess {
@@ -71,7 +71,7 @@ func (s *Session) processInput(input string, silent bool) types.Event {
 		} else if cmdOutput.IsContext {
 			msgType = types.ContextCmdResultMessage
 		}
-		s.messages = append(s.messages, types.Message{GroupID: cmdGroupID, Type: msgType, Content: cmdOutput.Payload})
+		s.messages = append(s.messages, types.Message{ID: types.NewMessageID(), GroupID: cmdGroupID, Type: msgType, Content: cmdOutput.Payload})
 	} else {
 		msgType := types.CommandErrorResultMessage
 		if cmdOutput.IsFileApply {
@@ -79,11 +79,12 @@ func (s *Session) processInput(input string, silent bool) types.Event {
 		} else if cmdOutput.IsFileApplyUndo {
 			msgType = types.FileApplyUndoCmdErrorMessage
 		}
-		s.messages = append(s.messages, types.Message{GroupID: cmdGroupID, Type: msgType, Content: cmdOutput.Payload})
+		s.messages = append(s.messages, types.Message{ID: types.NewMessageID(), GroupID: cmdGroupID, Type: msgType, Content: cmdOutput.Payload})
 	}
 	if len(cmdOutput.Messages) > 0 {
 		for _, extraMsg := range cmdOutput.Messages {
 			extraMsg.GroupID = cmdGroupID
+			types.EnsureMessageID(&extraMsg)
 			s.messages = append(s.messages, extraMsg)
 		}
 	}

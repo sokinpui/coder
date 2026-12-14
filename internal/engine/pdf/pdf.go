@@ -497,6 +497,7 @@ func createPDFMessage(meta types.PDFMetadata) (types.Message, error) {
 		return types.Message{}, err
 	}
 	return types.Message{
+		ID:      types.NewMessageID(),
 		Type:    types.PDFMessage,
 		Content: string(metaBytes),
 	}, nil

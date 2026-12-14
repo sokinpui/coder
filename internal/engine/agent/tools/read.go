@@ -125,6 +125,7 @@ func (t *ReadFileTool) readImage(ctx context.Context, path string) (string, []ty
 	FileTrackerFromContext(ctx).MarkRead(path)
 
 	imgMsg := types.Message{
+		ID:      types.NewMessageID(),
 		Type:    types.ImageMessage,
 		Content: storeImagePath(path),
 		Data:    data,

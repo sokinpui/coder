@@ -138,6 +138,7 @@ func initSchema(db *sql.DB) error {
 
 	CREATE TABLE IF NOT EXISTS messages (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		msg_id TEXT NOT NULL DEFAULT '',
 		session_id TEXT NOT NULL,
 		seq INTEGER NOT NULL,
 		group_id TEXT NOT NULL DEFAULT '',
@@ -155,6 +156,7 @@ func initSchema(db *sql.DB) error {
 	_, err := db.Exec(schema)
 	if err == nil {
 		migrations := []string{
+			"ALTER TABLE messages ADD COLUMN msg_id TEXT NOT NULL DEFAULT ''",
 			"ALTER TABLE messages ADD COLUMN group_id TEXT NOT NULL DEFAULT ''",
 			"ALTER TABLE sessions ADD COLUMN instruction TEXT NOT NULL DEFAULT ''",
 			"ALTER TABLE sessions ADD COLUMN model_code TEXT NOT NULL DEFAULT ''",
@@ -283,8 +285,8 @@ func (m *Manager) SaveConversation(data *ConversationData) error {
 	}
 
 	insertMsgStmt, err := tx.Prepare(`
-	INSERT INTO messages (session_id, seq, group_id, type, content, tool_calls, tool_call_id)
-	VALUES (?, ?, ?, ?, ?, ?, ?)
+	INSERT INTO messages (msg_id, session_id, seq, group_id, type, content, tool_calls, tool_call_id)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 	if err != nil {
 		return err
@@ -308,7 +310,13 @@ func (m *Manager) SaveConversation(data *ConversationData) error {
 			}
 		}
 
+		msgID := msg.ID
+		if msgID == "" {
+			msgID = types.NewMessageID()
+		}
+
 		_, err = insertMsgStmt.Exec(
+			msgID,
 			data.Filename,
 			seq,
 			msg.GroupID,
@@ -389,7 +397,7 @@ func (m *Manager) LoadConversation(id string) (*Metadata, []types.Message, error
 	}
 
 	rows, err := m.db.Query(`
-	SELECT group_id, type, content, tool_calls, tool_call_id
+	SELECT msg_id, seq, group_id, type, content, tool_calls, tool_call_id
 	FROM messages
 	WHERE session_id = ?
 	ORDER BY seq ASC
@@ -402,14 +410,19 @@ func (m *Manager) LoadConversation(id string) (*Metadata, []types.Message, error
 	var messages []types.Message
 	for rows.Next() {
 		var (
+			msgID         string
+			seq           int
 			groupID       string
 			msgType       int
 			content       string
 			toolCallsJSON string
 			toolCallID    string
 		)
-		if err := rows.Scan(&groupID, &msgType, &content, &toolCallsJSON, &toolCallID); err != nil {
+		if err := rows.Scan(&msgID, &seq, &groupID, &msgType, &content, &toolCallsJSON, &toolCallID); err != nil {
 			return nil, nil, err
+		}
+		if msgID == "" {
+			msgID = fmt.Sprintf("legacy_%s_%d", sessID, seq)
 		}
 
 		var toolCalls []types.ToolCall
@@ -418,6 +431,7 @@ func (m *Manager) LoadConversation(id string) (*Metadata, []types.Message, error
 		}
 
 		messages = append(messages, types.Message{
+			ID:         msgID,
 			GroupID:    groupID,
 			Type:       types.MessageType(msgType),
 			Content:    content,

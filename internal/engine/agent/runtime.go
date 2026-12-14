@@ -191,6 +191,7 @@ func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string,
 
 		if turnText.String() != "" {
 			currentMessages = append(currentMessages, types.Message{
+				ID:      types.NewMessageID(),
 				Type:    types.AIMessage,
 				Content: turnText.String(),
 			})
@@ -199,6 +200,7 @@ func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string,
 		toolGroupID := fmt.Sprintf("tc_%d", time.Now().UnixNano())
 		if len(toolCalls) > 0 {
 			currentMessages = append(currentMessages, types.Message{
+				ID:        types.NewMessageID(),
 				GroupID:   toolGroupID,
 				Type:      types.ToolCallMessage,
 				ToolCalls: toolCalls,
@@ -246,6 +248,7 @@ func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string,
 					return
 				}
 				currentMessages = append(currentMessages, types.Message{
+					ID:         types.NewMessageID(),
 					GroupID:    toolGroupID,
 					Type:       types.ToolResultMessage,
 					Content:    output,
@@ -270,6 +273,7 @@ func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string,
 					return
 				}
 				currentMessages = append(currentMessages, types.Message{
+					ID:         types.NewMessageID(),
 					GroupID:    toolGroupID,
 					Type:       types.ToolResultMessage,
 					Content:    output,
@@ -314,6 +318,7 @@ func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string,
 						return
 					}
 					currentMessages = append(currentMessages, types.Message{
+						ID:         types.NewMessageID(),
 						GroupID:    toolGroupID,
 						Type:       types.ToolResultMessage,
 						Content:    output,
@@ -362,12 +367,14 @@ func (ar *AgentRuntime) AgentLoop(ctx context.Context, systemInstruction string,
 			}
 
 			currentMessages = append(currentMessages, types.Message{
+				ID:         types.NewMessageID(),
 				GroupID:    toolGroupID,
 				Type:       types.ToolResultMessage,
 				Content:    output,
 				ToolCallID: tc.ID,
 			})
 			for _, img := range images {
+				types.EnsureMessageID(&img)
 				img.GroupID = toolGroupID
 				deferredMedia = append(deferredMedia, img)
 			}

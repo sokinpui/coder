@@ -1,9 +1,14 @@
 package types
 
-import "encoding/json"
-import "fmt"
-import "slices"
-import "strings"
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
 
 type MessageType int
 
@@ -73,7 +78,38 @@ func RegisterPDFResolver(resolver PDFResolver) {
 	pdfResolver = resolver
 }
 
+var (
+	msgIDMu   sync.Mutex
+	lastMsgID int64
+)
+
+func NewMessageID() string {
+	msgIDMu.Lock()
+	now := time.Now().UnixNano()
+	if now <= lastMsgID {
+		now = lastMsgID + 1
+	}
+	lastMsgID = now
+	msgIDMu.Unlock()
+	return "msg_" + strconv.FormatInt(now, 10)
+}
+
+func EnsureMessageID(msg *Message) {
+	if msg != nil && msg.ID == "" {
+		msg.ID = NewMessageID()
+	}
+}
+
+func EnsureMessageIDs(msgs []Message) {
+	for i := range msgs {
+		if msgs[i].ID == "" {
+			msgs[i].ID = NewMessageID()
+		}
+	}
+}
+
 type Message struct {
+	ID         string
 	GroupID    string
 	Type       MessageType
 	Content    string

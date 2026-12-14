@@ -25,6 +25,7 @@ func (s *Session) SaveConversation() error {
 		s.historyFilename = s.ID
 	}
 
+	types.EnsureMessageIDs(s.messages)
 	msgsCopy := make([]types.Message, len(s.messages))
 	copy(msgsCopy, s.messages)
 	ctxFilesCopy := append([]string(nil), s.contextFiles...)
@@ -132,6 +133,7 @@ func (s *Session) RegenerateFrom(messageIndex int) types.Event {
 	s.mu.Lock()
 	if messageIndex < 0 || messageIndex >= len(s.messages) {
 		s.messages = append(s.messages, types.Message{
+			ID:      types.NewMessageID(),
 			Type:    types.CommandErrorResultMessage,
 			Content: "Invalid index for regeneration.",
 		})
@@ -140,6 +142,7 @@ func (s *Session) RegenerateFrom(messageIndex int) types.Event {
 	}
 	if !s.messages[messageIndex].Type.IsRegeneratable() {
 		s.messages = append(s.messages, types.Message{
+			ID:      types.NewMessageID(),
 			Type:    types.CommandErrorResultMessage,
 			Content: "Invalid index for regeneration.",
 		})
