@@ -32,6 +32,7 @@ type SelectorModel struct {
 	Cursor             int
 	Anchor             int
 	Offset             int
+	ScrollOff          int
 	IsSelecting        bool
 	SearchInput        textinput.Model
 	ShowSearch         bool
@@ -255,18 +256,14 @@ func (s *SelectorModel) View(main *Model) string {
 			}
 			maxItems = max(3, availHeight-3)
 		}
-		if s.Cursor < s.Offset {
-			s.Offset = s.Cursor
-		} else if s.Cursor >= s.Offset+maxItems {
-			s.Offset = s.Cursor - maxItems + 1
+		scrollOff := min(max(0, s.ScrollOff), max(0, (maxItems-1)/2))
+		if s.Cursor < s.Offset+scrollOff {
+			s.Offset = s.Cursor - scrollOff
+		} else if s.Cursor >= s.Offset+maxItems-scrollOff {
+			s.Offset = s.Cursor - maxItems + scrollOff + 1
 		}
 		maxOffset := max(0, len(s.FilteredItems)-maxItems)
-		if s.Offset > maxOffset {
-			s.Offset = maxOffset
-		}
-		if s.Offset < 0 {
-			s.Offset = 0
-		}
+		s.Offset = clamp(s.Offset, 0, maxOffset)
 		start := s.Offset
 		end := min(start+maxItems, len(s.FilteredItems))
 

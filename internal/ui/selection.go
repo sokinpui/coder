@@ -73,6 +73,18 @@ func (m Model) handleWheelScroll(lines int) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if m.ActiveOverlay == overlayContextPreview {
+		if lines < 0 && m.ContextPreview.Viewport.YOffset > 0 {
+			m.ContextPreview.Viewport.LineUp(-lines)
+			return m, nil
+		}
+		if lines > 0 && !m.ContextPreview.Viewport.AtBottom() {
+			m.ContextPreview.Viewport.LineDown(lines)
+			return m, nil
+		}
+		return m, nil
+	}
+
 	if m.ActiveOverlay != overlayNone {
 		return m, nil
 	}
@@ -109,6 +121,10 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 
 	if m.ActiveOverlay == overlayQuickView {
 		return m.handleQuickViewMouseMsg(msg)
+	}
+
+	if m.ActiveOverlay == overlayContextPreview {
+		return m.handleContextPreviewMouseMsg(msg)
 	}
 
 	if m.ActiveOverlay != overlayNone {

@@ -339,6 +339,15 @@ func canScrollMouse(tm tea.Model, msg tea.MouseMsg) bool {
 		}
 		return !main.QuickView.Viewport.AtBottom()
 
+	case overlayContextPreview:
+		if main.ContextPreview.needsRender {
+			return true
+		}
+		if mouse.Button == tea.MouseWheelUp {
+			return main.ContextPreview.Viewport.YOffset > 0
+		}
+		return !main.ContextPreview.Viewport.AtBottom()
+
 	case overlayBtw:
 		if mouse.Button == tea.MouseWheelUp {
 			return main.Btw.Viewport.YOffset() > 0

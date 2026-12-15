@@ -113,6 +113,7 @@ func (m Model) openAtomicMsgModeWithAction(action atomicMsgAction) (Model, tea.C
 		Title:         title,
 		Items:         items,
 		InitialCursor: initialCursor,
+		ScrollOff:     5,
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
 			mod.Selector.IsSelecting = false
 			if primary == nil {

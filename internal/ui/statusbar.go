@@ -98,6 +98,8 @@ func (m Model) StatusView() string {
 
 	if m.ActiveOverlay == overlayConfirm {
 		items = append(items, StatusStyle.Render("-- CONFIRM TOOL --"))
+	} else if m.ActiveOverlay == overlayContextPreview {
+		items = append(items, StatusStyle.Render("-- PREVIEW --"))
 	} else if m.ActiveOverlay == overlayBtw {
 		items = append(items, StatusStyle.Render("-- BTW --"))
 	} else if m.ActiveOverlay == overlayCommandPalette {

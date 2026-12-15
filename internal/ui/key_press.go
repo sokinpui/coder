@@ -25,6 +25,8 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		switch m.ActiveOverlay {
 		case overlayQuickView:
 			return m.handleKeyPressQuickView(msg)
+		case overlayContextPreview:
+			return m.handleKeyPressContextPreview(msg)
 		case overlaySelector:
 			return m.handleKeyPressSelector(msg)
 		case overlayConfirm:
@@ -105,7 +107,7 @@ func (m Model) handleOverlayShortcut(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, b
 	}
 
 	switch m.ActiveOverlay {
-	case overlayQuickView, overlayBtw:
+	case overlayQuickView, overlayBtw, overlayContextPreview:
 		if keyStr == km.Branch || keyStr == km.Finder {
 			return m, nil, false
 		}

@@ -88,6 +88,90 @@ func fileCmd(args string, s SessionController) (CommandOutput, bool) {
 	return addFileToContext(args, "/file", s)
 }
 
+func PreviewAdd(args string, s SessionController) (ContextPreview, bool) {
+	if s == nil || !s.Capabilities().Has(engine.CapContextFiles) {
+		return ContextPreview{}, false
+	}
+
+	ctxCtrl, ok := s.(engine.ContextController)
+	if !ok {
+		return ContextPreview{}, false
+	}
+
+	paths := SplitArgs(args)
+	if len(paths) == 0 {
+		return ContextPreview{}, false
+	}
+
+	expanded, invalidPaths := ExpandPaths(paths)
+	codePaths, pdfPaths, imagePaths := splitContextInputPaths(expanded)
+	currentFiles := ctxCtrl.GetContextFiles()
+
+	preview := ContextPreview{
+		Action:       ContextActionAdd,
+		CurrentCount: len(currentFiles),
+		AfterCount:   len(currentFiles),
+	}
+
+	if len(codePaths) > 0 {
+		cfg := s.GetConfig()
+		allExclusions := append([]string{}, source.Exclusions...)
+		if cfg != nil {
+			allExclusions = append(allExclusions, cfg.Coder.Context.Exclusions...)
+		}
+		newFiles, addedFiles, alreadyInContext, newInvalid := source.AddWithDetails(currentFiles, codePaths, allExclusions)
+		preview.Files = addedFiles
+		preview.AlreadyInContext = alreadyInContext
+		preview.AfterCount = len(newFiles)
+		invalidPaths = append(invalidPaths, newInvalid...)
+	}
+
+	for _, rawDoc := range pdfPaths {
+		docPath := stripPagesSpec(rawDoc)
+		info, err := os.Stat(docPath)
+		if err != nil || info.IsDir() {
+			invalidPaths = append(invalidPaths, docPath)
+			continue
+		}
+		preview.PDFs = append(preview.PDFs, filepath.ToSlash(rawDoc))
+	}
+
+	for _, imgPath := range imagePaths {
+		info, err := os.Stat(imgPath)
+		if err != nil || info.IsDir() {
+			invalidPaths = append(invalidPaths, imgPath)
+			continue
+		}
+		preview.Images = append(preview.Images, filepath.ToSlash(imgPath))
+	}
+
+	preview.InvalidPaths = invalidPaths
+	return preview, preview.HasChanges()
+}
+
+func stripPagesSpec(rawDoc string) string {
+	if idx := strings.Index(rawDoc, " (pages:"); idx != -1 {
+		return strings.TrimSpace(rawDoc[:idx])
+	}
+	return rawDoc
+}
+
+func splitContextInputPaths(expanded []string) (codePaths, pdfPaths, imagePaths []string) {
+	for _, p := range expanded {
+		clean := stripPagesSpec(p)
+		ext := strings.ToLower(filepath.Ext(clean))
+		switch {
+		case ext == ".pdf":
+			pdfPaths = append(pdfPaths, p)
+		case isImageExt(ext):
+			imagePaths = append(imagePaths, p)
+		default:
+			codePaths = append(codePaths, p)
+		}
+	}
+	return codePaths, pdfPaths, imagePaths
+}
+
 func addFileToContext(args string, cmdPrefix string, s SessionController) (CommandOutput, bool) {
 	paths := SplitArgs(args)
 	if len(paths) == 0 {
@@ -100,26 +184,7 @@ func addFileToContext(args string, cmdPrefix string, s SessionController) (Comma
 	}
 
 	expanded, invalidPaths := ExpandPaths(paths)
-
-	var codePaths []string
-	var pdfPaths []string
-	var imagePaths []string
-
-	for _, p := range expanded {
-		clean := p
-		if idx := strings.Index(clean, " (pages:"); idx != -1 {
-			clean = strings.TrimSpace(clean[:idx])
-		}
-		ext := strings.ToLower(filepath.Ext(clean))
-		switch {
-		case ext == ".pdf":
-			pdfPaths = append(pdfPaths, p)
-		case isImageExt(ext):
-			imagePaths = append(imagePaths, p)
-		default:
-			codePaths = append(codePaths, p)
-		}
-	}
+	codePaths, pdfPaths, imagePaths := splitContextInputPaths(expanded)
 
 	var addedCount int
 	if len(codePaths) > 0 {

@@ -29,6 +29,7 @@ type Model struct {
 	Chat           ChatModel
 	Selector       SelectorModel
 	QuickView      *QuickViewModel
+	ContextPreview ContextPreviewModel
 	Btw            BtwModel
 	CommandPalette CommandPaletteModel
 
@@ -124,10 +125,16 @@ func (m *Model) ClearCache() {
 		m.QuickView.needsRender = true
 		m.QuickView.Selection = TextSelection{}
 	}
+	m.ContextPreview.needsRender = true
+	m.ContextPreview.Selection = TextSelection{}
 	for _, frame := range m.OverlayStack {
 		if frame.quickView != nil {
 			frame.quickView.needsRender = true
 			frame.quickView.Selection = TextSelection{}
+		}
+		if frame.contextPreview != nil {
+			frame.contextPreview.needsRender = true
+			frame.contextPreview.Selection = TextSelection{}
 		}
 	}
 }
@@ -554,6 +561,9 @@ func (m Model) isSelectionDragging() bool {
 	if m.ActiveOverlay == overlayQuickView && m.QuickView != nil {
 		return m.QuickView.Selection.Dragging
 	}
+	if m.ActiveOverlay == overlayContextPreview {
+		return m.ContextPreview.Selection.Dragging
+	}
 	if m.ActiveOverlay == overlayNone {
 		return m.Chat.Selection.Dragging
 	}
@@ -565,6 +575,12 @@ func (m Model) isSelectionAtScrollEdge(mouseY int) (bool, bool) {
 		rect := m.quickViewBounds()
 		atTop := mouseY <= rect.vpY && m.QuickView.Viewport.YOffset > 0
 		atBottom := mouseY >= rect.vpY+rect.vpH-1 && !m.QuickView.Viewport.AtBottom()
+		return atTop, atBottom
+	}
+	if m.ActiveOverlay == overlayContextPreview {
+		rect := m.ContextPreview.bounds(m.Width, m.Height)
+		atTop := mouseY <= rect.vpY && m.ContextPreview.Viewport.YOffset > 0
+		atBottom := mouseY >= rect.vpY+rect.vpH-1 && !m.ContextPreview.Viewport.AtBottom()
 		return atTop, atBottom
 	}
 	vpHeight := m.Chat.Viewport.Height

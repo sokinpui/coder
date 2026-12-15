@@ -29,6 +29,7 @@ type SelectorConfig struct {
 	Tabs               []string
 	ActiveTab          int
 	InitialCursor      int
+	ScrollOff          int
 	CustomWidth        int
 	CustomHeight       int
 	ShowPreview        bool
@@ -60,6 +61,7 @@ func (m Model) openGenericSelector(cfg SelectorConfig) (Model, tea.Cmd) {
 	m.Selector.ActiveTab = cfg.ActiveTab
 	m.Selector.OnTabChange = cfg.OnTabChange
 	m.Selector.CustomWidth = cfg.CustomWidth
+	m.Selector.ScrollOff = cfg.ScrollOff
 	m.Selector.CustomHeight = cfg.CustomHeight
 	m.Selector.ShowPreview = cfg.ShowPreview
 	m.Selector.PreviewTitle = cfg.PreviewTitle

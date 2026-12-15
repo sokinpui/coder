@@ -22,6 +22,7 @@ const (
 	overlayNone overlayMode = iota
 	overlaySelector
 	overlayQuickView
+	overlayContextPreview
 	overlayConfirm
 	overlayBtw
 	overlayCommandPalette

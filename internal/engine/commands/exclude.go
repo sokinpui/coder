@@ -22,6 +22,31 @@ func excludeArgumentCompleter(s SessionController, prefix string) []string {
 	return source.ContextSuggestions(ctxCtrl.GetContextFiles())
 }
 
+func PreviewExclude(args string, s SessionController) (ContextPreview, bool) {
+	if s == nil || !s.Capabilities().Has(engine.CapContextFiles) {
+		return ContextPreview{}, false
+	}
+
+	ctxCtrl, ok := s.(engine.ContextController)
+	if !ok {
+		return ContextPreview{}, false
+	}
+
+	paths := SplitArgs(args)
+	if len(paths) == 0 {
+		return ContextPreview{}, false
+	}
+
+	currentFiles := ctxCtrl.GetContextFiles()
+	newFiles, removedFiles := source.Exclude(currentFiles, paths)
+	return ContextPreview{
+		Action:       ContextActionExclude,
+		Files:        removedFiles,
+		CurrentCount: len(currentFiles),
+		AfterCount:   len(newFiles),
+	}, len(removedFiles) > 0
+}
+
 func excludeCmd(args string, s SessionController) (CommandOutput, bool) {
 	if !s.Capabilities().Has(engine.CapContextFiles) {
 		return CommandOutput{Type: types.MessagesUpdated, Payload: "Unknown command: exclude"}, false

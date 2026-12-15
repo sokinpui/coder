@@ -11,6 +11,7 @@ type overlayFrame struct {
 	mode           overlayMode
 	selector       *SelectorModel
 	quickView      *QuickViewModel
+	contextPreview *ContextPreviewModel
 	commandPalette *CommandPaletteModel
 	confirm        *types.ToolConfirmRequest
 }
@@ -35,6 +36,9 @@ func (m *Model) pushOverlay(mode overlayMode) {
 		case overlayQuickView:
 			frame.quickView = m.QuickView
 			m.QuickView = NewQuickView()
+		case overlayContextPreview:
+			cpCopy := m.ContextPreview
+			frame.contextPreview = &cpCopy
 		case overlayCommandPalette:
 			m.CommandPalette.Input.Blur()
 			cpCopy := m.CommandPalette
@@ -67,6 +71,8 @@ func (m *Model) popOverlay() tea.Cmd {
 		if m.QuickView != nil {
 			m.QuickView.Selection = TextSelection{}
 		}
+	case overlayContextPreview:
+		m.ContextPreview = ContextPreviewModel{}
 	case overlayCommandPalette:
 		m.CommandPalette.Input.Blur()
 		m.CommandPalette.Input.Reset()
@@ -105,6 +111,11 @@ func (m *Model) popOverlay() tea.Cmd {
 		}
 		m.QuickView.GlamourRenderer = m.GlamourRenderer
 		return nil
+	case overlayContextPreview:
+		if prev.contextPreview != nil {
+			m.ContextPreview = *prev.contextPreview
+		}
+		return nil
 	case overlayCommandPalette:
 		if prev.commandPalette != nil {
 			m.CommandPalette = *prev.commandPalette
@@ -133,6 +144,7 @@ func (m *Model) clearOverlays() {
 	if m.QuickView != nil {
 		m.QuickView.Selection = TextSelection{}
 	}
+	m.ContextPreview = ContextPreviewModel{}
 	m.ConfirmRequest = nil
 	m.OverlayStack = nil
 	m.ActiveOverlay = overlayNone
@@ -224,6 +236,8 @@ func renderOverlayFrame(main *Model, frame overlayFrame, bg string) string {
 		return renderConfirmModal(main, frame.confirm, bg)
 	case overlayQuickView:
 		return renderQuickViewModal(main, frame.quickView, bg)
+	case overlayContextPreview:
+		return renderContextPreviewModal(main, frame.contextPreview, bg)
 	case overlaySelector:
 		return renderSelectorModal(main, frame.selector, bg)
 	case overlayBtw:
@@ -241,6 +255,8 @@ func renderActiveOverlay(main *Model, bg string) string {
 		return renderConfirmModal(main, main.ConfirmRequest, bg)
 	case overlayQuickView:
 		return renderQuickViewModal(main, main.QuickView, bg)
+	case overlayContextPreview:
+		return renderContextPreviewModal(main, &main.ContextPreview, bg)
 	case overlaySelector:
 		return renderSelectorModal(main, &main.Selector, bg)
 	case overlayBtw:

@@ -24,6 +24,7 @@ func Start(sess engine.EngineSession, prompt string) error {
 	manager.Overlays = []Overlay{
 		&ConfirmOverlay{},
 		&QuickViewOverlay{},
+		&ContextPreviewOverlay{},
 		&SelectorOverlay{},
 		&BtwOverlay{},
 		&CommandPaletteOverlay{},

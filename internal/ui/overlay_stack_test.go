@@ -863,3 +863,56 @@ func collectMarkdownBatches(cmd tea.Cmd) []markdownBatchRenderedMsg {
 		return nil
 	}
 }
+
+func TestAtomicMessagesScrollOff(t *testing.T) {
+	caps := engine.CapContextFiles | engine.CapBranch | engine.CapModelSwitch
+	sess := newMockOverlaySession(engine.ModeCoder, caps)
+
+	var msgs []types.Message
+	for i := range 20 {
+		msgs = append(msgs,
+			types.Message{ID: "u", Type: types.UserMessage, Content: "question"},
+			types.Message{ID: "a", Type: types.AIMessage, Content: "answer " + string(rune('a'+i))},
+		)
+	}
+	sess.messages = msgs
+
+	m, err := NewModel(sess, "")
+	if err != nil {
+		t.Fatalf("NewModel failed: %v", err)
+	}
+	m.Chat.IsFetchingModels = false
+	m = updateModel(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
+
+	m = sendSpecialKey(t, m, tea.KeyEsc)
+	if m.ActiveOverlay != overlaySelector || m.Selector.Tag != "atomic" {
+		t.Fatalf("expected atomic overlay, got mode=%v tag=%q", m.ActiveOverlay, m.Selector.Tag)
+	}
+	if m.Selector.ScrollOff != 5 {
+		t.Fatalf("expected ScrollOff=5, got %d", m.Selector.ScrollOff)
+	}
+
+	renderSelectorModal(&m, &m.Selector, "")
+	if m.Selector.Offset != 16 {
+		t.Fatalf("expected initial Offset=16 with 40 items and 24 visible rows, got %d", m.Selector.Offset)
+	}
+
+	for range 19 {
+		m = updateModel(t, m, tea.KeyPressMsg{Code: 'k', Text: "k"})
+		renderSelectorModal(&m, &m.Selector, "")
+	}
+	if m.Selector.Cursor != 20 || m.Selector.Offset != 15 {
+		t.Fatalf("expected scrolloff=5 to shift Offset to 15 at Cursor=20, got Cursor=%d Offset=%d", m.Selector.Cursor, m.Selector.Offset)
+	}
+
+	m = updateModel(t, m, tea.KeyPressMsg{Code: 'g', Text: "g"})
+	m = updateModel(t, m, tea.KeyPressMsg{Code: 'g', Text: "g"})
+	renderSelectorModal(&m, &m.Selector, "")
+	for range 19 {
+		m = updateModel(t, m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+		renderSelectorModal(&m, &m.Selector, "")
+	}
+	if m.Selector.Cursor != 19 || m.Selector.Offset != 1 {
+		t.Fatalf("expected scrolloff=5 to shift Offset to 1 at Cursor=19, got Cursor=%d Offset=%d", m.Selector.Cursor, m.Selector.Offset)
+	}
+}

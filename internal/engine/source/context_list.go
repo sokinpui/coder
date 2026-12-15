@@ -8,6 +8,11 @@ import (
 )
 
 func Add(currentFiles, inputs, exclusions []string) ([]string, []string) {
+	newFiles, _, _, invalid := AddWithDetails(currentFiles, inputs, exclusions)
+	return newFiles, invalid
+}
+
+func AddWithDetails(currentFiles, inputs, exclusions []string) ([]string, []string, int, []string) {
 	expanded, invalid := ExpandPaths(inputs)
 
 	var dirs []string
@@ -37,7 +42,9 @@ func Add(currentFiles, inputs, exclusions []string) ([]string, []string) {
 	}
 
 	newFiles := AppendUnique(currentFiles, resolvedFiles)
-	return newFiles, invalid
+	addedFiles := newFiles[len(currentFiles):]
+	alreadyInContext := max(0, len(resolvedFiles)-len(addedFiles))
+	return newFiles, addedFiles, alreadyInContext, invalid
 }
 
 func Exclude(currentFiles, targets []string) ([]string, []string) {

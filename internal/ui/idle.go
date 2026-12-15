@@ -217,6 +217,49 @@ func (m Model) submitPrompt(prompt string) (tea.Model, tea.Cmd) {
 	return newModel, tea.Batch(cmds...)
 }
 
+func (m Model) previewAndApplyContextCommand(input string, resetInput bool) (tea.Model, tea.Cmd, bool) {
+	if !m.Session.Capabilities().Has(engine.CapContextFiles) {
+		return m, nil, false
+	}
+
+	ctrl, ok := m.Session.(commands.SessionController)
+	if !ok {
+		return m, nil, false
+	}
+
+	cmdName, args, isCmd := commands.ParseCommand(input)
+	if !isCmd || strings.TrimSpace(args) == "" {
+		return m, nil, false
+	}
+
+	var (
+		preview commands.ContextPreview
+		valid   bool
+	)
+	switch cmdName {
+	case "file", "@":
+		preview, valid = commands.PreviewAdd(args, ctrl)
+	case "exclude":
+		preview, valid = commands.PreviewExclude(args, ctrl)
+	default:
+		return m, nil, false
+	}
+
+	if !valid || !preview.HasChanges() {
+		_, _ = m.Session.ExecuteCommand(input)
+		m.syncViewport(0)
+		m.Chat.Viewport.GotoBottom()
+		m = m.updateLayout()
+		if resetInput {
+			m.resetInput()
+		}
+		return m, tea.Batch(m.updateTokenCountCmd(), m.renderUncachedCmd()), true
+	}
+
+	newModel, cmd := m.openContextPreview(preview, input, resetInput)
+	return newModel, cmd, true
+}
+
 func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cmd, bool) {
 	cmdName, args, isCmd := commands.ParseCommand(input)
 	if !isCmd || cmdName == "" {
@@ -320,6 +363,12 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 		}
 		return m, nil, false
 
+	case "file", "@":
+		if !m.Session.Capabilities().Has(engine.CapContextFiles) || strings.TrimSpace(args) == "" {
+			return m, nil, false
+		}
+		return m.previewAndApplyContextCommand(input, resetInput)
+
 	case "exclude":
 		if !m.Session.Capabilities().Has(engine.CapContextFiles) {
 			return m, nil, false
@@ -339,12 +388,12 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 			}
 			newModel, cmd := m.openFileListSelector("exclude", "Exclude Files", "Filter files to exclude...", files, func(mod Model, selected []string) (tea.Model, tea.Cmd) {
 				cmdStr := "/exclude " + commands.FormatArgs(selected)
-				cmdOut, _ := mod.Session.ExecuteCommand(cmdStr)
-				return mod.handleEvent(types.Event{Type: cmdOut.Type, Data: cmdOut.Payload})
+				nextMod, cmd, _ := mod.previewAndApplyContextCommand(cmdStr, false)
+				return nextMod, cmd
 			})
 			return newModel, cmd, true
 		}
-		return m, nil, false
+		return m.previewAndApplyContextCommand(input, resetInput)
 
 	case "list":
 		if !m.Session.Capabilities().Has(engine.CapContextFiles) {
@@ -643,8 +692,8 @@ func (m Model) openAddFileSelector() (Model, tea.Cmd) {
 	cfg := m.Session.GetConfig()
 	newModel, cmd := m.openFileListSelector("addfile", "Add Files to Context", "Search files/directories to add...", nil, func(mod Model, selected []string) (tea.Model, tea.Cmd) {
 		cmdStr := "/file " + commands.FormatArgs(selected)
-		cmdOut, _ := mod.Session.ExecuteCommand(cmdStr)
-		return mod.handleEvent(types.Event{Type: cmdOut.Type, Data: cmdOut.Payload})
+		nextMod, cmd, _ := mod.previewAndApplyContextCommand(cmdStr, false)
+		return nextMod, cmd
 	})
 	newModel.Selector.IsLoading = true
 	return newModel, tea.Batch(cmd, scanAddFilesCmd(cfg.Coder.Context.Exclusions), m.Chat.Spinner.Tick)
