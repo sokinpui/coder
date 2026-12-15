@@ -63,7 +63,16 @@ func (m Model) handleRenderMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		}
 
 		if updated {
+			prevY := m.Chat.Viewport.YOffset
 			m.syncViewportAnchored(minIdx)
+			if m.ActiveOverlay == overlaySelector && isAtomicSelectorTag(m.Selector.Tag) {
+				if primary := m.Selector.GetPrimaryItem(); primary != nil {
+					if idx, ok := primary.Data.(int); ok {
+						m = m.syncViewportToMessage(idx)
+					}
+				}
+			}
+			return m, m.selectorScrollCmd(prevY), true
 		}
 		return m, nil, true
 

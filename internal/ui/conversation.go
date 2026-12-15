@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sokinpui/coder/internal/engine"
 	"github.com/sokinpui/coder/internal/types"
 	"github.com/sokinpui/coder/internal/ui/markdown"
@@ -35,7 +36,11 @@ func (m Model) getAIMessageLines(msg types.Message, idx, total, viewportWidth in
 	if !m.Chat.IsStreaming || idx != total-1 {
 		uncached = true
 	}
-	return append(lines, strings.Split(msg.Content, "\n")...), uncached
+	wrapWidth := 0
+	if viewportWidth > 0 {
+		wrapWidth = max(1, viewportWidth-2)
+	}
+	return append(lines, wrapPlainLines(msg.Content, wrapWidth)...), uncached
 }
 
 func (m Model) getMessageLines(msg types.Message, idx, total, viewportWidth int, allowToolCache bool, toolNames map[string]string) ([]string, bool) {
@@ -663,4 +668,89 @@ func (m Model) ensureVisibleKittyImages() {
 		}
 		EnsureKittyImageUploaded(span.CacheKey, m.Chat.Viewport.Width)
 	}
+}
+
+func wrapPlainLines(content string, maxWidth int) []string {
+	normalized := strings.ReplaceAll(content, "\r\n", "\n")
+	rawLines := strings.Split(normalized, "\n")
+	if maxWidth <= 0 {
+		return rawLines
+	}
+
+	wrapped := make([]string, 0, len(rawLines))
+	for _, raw := range rawLines {
+		if raw == "" || (len(raw) <= maxWidth && !strings.ContainsRune(raw, '\t')) {
+			wrapped = append(wrapped, raw)
+			continue
+		}
+		if strings.ContainsRune(raw, '\t') {
+			raw = markdown.ExpandTabs(raw, 4)
+		}
+		if ansi.StringWidth(raw) <= maxWidth {
+			wrapped = append(wrapped, raw)
+			continue
+		}
+		wrapped = append(wrapped, wrapPlainSingleLine(raw, maxWidth)...)
+	}
+	return wrapped
+}
+
+func wrapPlainSingleLine(line string, maxWidth int) []string {
+	runes := []rune(line)
+	if len(runes) == 0 {
+		return []string{""}
+	}
+
+	var out []string
+	rowStart := 0
+	rowWidth := 0
+	lastSpace := -1
+
+	for i := 0; i < len(runes); i++ {
+		r := runes[i]
+		rw := runeDisplayWidth(r)
+
+		if rowWidth+rw > maxWidth {
+			if r == ' ' {
+				out = append(out, string(runes[rowStart:i]))
+				rowStart = i + 1
+				rowWidth = 0
+				lastSpace = -1
+				continue
+			}
+			if lastSpace >= rowStart {
+				out = append(out, string(runes[rowStart:lastSpace+1]))
+				rowStart = lastSpace + 1
+				i = lastSpace
+				rowWidth = 0
+				lastSpace = -1
+				continue
+			}
+			if i == rowStart {
+				out = append(out, string(runes[rowStart:i+1]))
+				rowStart = i + 1
+				rowWidth = 0
+				lastSpace = -1
+				continue
+			}
+			out = append(out, string(runes[rowStart:i]))
+			rowStart = i
+			rowWidth = rw
+			lastSpace = -1
+			continue
+		}
+
+		rowWidth += rw
+		if r == ' ' {
+			lastSpace = i
+		}
+	}
+
+	if rowStart < len(runes) {
+		out = append(out, string(runes[rowStart:]))
+	}
+	if len(out) == 0 {
+		return []string{""}
+	}
+	return out
 }

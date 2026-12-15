@@ -267,11 +267,13 @@ func (m Model) handleKeyPressSelector(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, 
 	if m.Selector.IsSearching {
 		switch keyStr {
 		case "up", "ctrl+k", "ctrl+p":
+			prevY := m.Chat.Viewport.YOffset
 			m.moveSelectorCursor(-1)
-			return m, nil, true
+			return m, m.selectorScrollCmd(prevY), true
 		case "down", "ctrl+j", "ctrl+n":
+			prevY := m.Chat.Viewport.YOffset
 			m.moveSelectorCursor(1)
-			return m, nil, true
+			return m, m.selectorScrollCmd(prevY), true
 		case "ctrl+d":
 			if m.Selector.ShowPreview {
 				m.scrollPreview(4)
@@ -347,12 +349,14 @@ func (m Model) handleKeyPressSelector(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, 
 		return m.toggleSelectorItem(dir)
 
 	case "up", "ctrl+k", "k":
+		prevY := m.Chat.Viewport.YOffset
 		m.moveSelectorCursor(-1)
-		return m, nil, true
+		return m, m.selectorScrollCmd(prevY), true
 
 	case "down", "ctrl+j", "j":
+		prevY := m.Chat.Viewport.YOffset
 		m.moveSelectorCursor(1)
-		return m, nil, true
+		return m, m.selectorScrollCmd(prevY), true
 
 	case "ctrl+d":
 		if m.Selector.ShowPreview {
@@ -402,25 +406,29 @@ func (m Model) handleKeyPressSelector(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, 
 			return m, nil, true
 		}
 	case "g":
+		prevY := m.Chat.Viewport.YOffset
 		if prevGGPressed {
 			m.Selector.Cursor = 0
 			m = m.notifySelectorCursorChange()
 		} else {
 			m.Selector.GGPressed = true
 		}
-		return m, nil, true
+		return m, m.selectorScrollCmd(prevY), true
 	case "G":
+		prevY := m.Chat.Viewport.YOffset
 		if len(m.Selector.FilteredItems) > 0 {
 			m.Selector.Cursor = len(m.Selector.FilteredItems) - 1
 			m = m.notifySelectorCursorChange()
 		}
-		return m, nil, true
+		return m, m.selectorScrollCmd(prevY), true
 	case "u":
+		prevY := m.Chat.Viewport.YOffset
 		m.scrollSelectorHalfPage(false)
-		return m, nil, true
+		return m, m.selectorScrollCmd(prevY), true
 	case "d":
+		prevY := m.Chat.Viewport.YOffset
 		m.scrollSelectorHalfPage(true)
-		return m, nil, true
+		return m, m.selectorScrollCmd(prevY), true
 	}
 
 	return m, nil, true
@@ -481,6 +489,13 @@ func (m Model) notifySelectorCursorChange() Model {
 		return m.Selector.OnCursorChange(m, primary)
 	}
 	return m
+}
+
+func (m Model) selectorScrollCmd(prevY int) tea.Cmd {
+	if m.Chat.Viewport.YOffset == prevY {
+		return nil
+	}
+	return m.renderUncachedVisibleCmd()
 }
 
 func (m *Model) scrollPreview(delta int) {

@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/sokinpui/coder/internal/config"
 	"github.com/sokinpui/coder/internal/engine"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sokinpui/coder/internal/engine/commands"
 	"github.com/sokinpui/coder/internal/engine/history"
 	"github.com/sokinpui/coder/internal/types"
@@ -767,5 +768,83 @@ func TestRapidRandomOverlayShortcutsStayBoundedAndResponsive(t *testing.T) {
 	}
 	if !m.Chat.TextArea.Focused() {
 		t.Fatalf("expected main textarea focused after unwind")
+	}
+}
+
+func TestAtomicMessagesRendersUncachedMarkdownAndKeepsOverlayCentered(t *testing.T) {
+	caps := engine.CapContextFiles | engine.CapBranch | engine.CapModelSwitch
+	sess := newMockOverlaySession(engine.ModeCoder, caps)
+
+	longLine := strings.Repeat("word ", 60)
+	var msgs []types.Message
+	for i := range 20 {
+		msgs = append(msgs,
+			types.Message{ID: "u", Type: types.UserMessage, Content: "question"},
+			types.Message{ID: "a", Type: types.AIMessage, Content: "### Heading\n\n" + longLine + string(rune('a'+i))},
+		)
+	}
+	sess.messages = msgs
+
+	m, err := NewModel(sess, "")
+	if err != nil {
+		t.Fatalf("NewModel failed: %v", err)
+	}
+	m.Chat.IsFetchingModels = false
+	m = updateModel(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
+
+	m = sendSpecialKey(t, m, tea.KeyEsc)
+	if m.ActiveOverlay != overlaySelector || m.Selector.Tag != "atomic" {
+		t.Fatalf("expected atomic overlay, got mode=%v tag=%q", m.ActiveOverlay, m.Selector.Tag)
+	}
+
+	var renderCmd tea.Cmd
+	for range 30 {
+		next, cmd := m.Update(tea.KeyPressMsg{Code: 'k', Text: "k"})
+		m = next.(Model)
+		if cmd != nil {
+			renderCmd = cmd
+		}
+	}
+
+	mgr := NewManager(&m)
+	view := mgr.View()
+	for line := range strings.SplitSeq(view.Content, "\n") {
+		if w := ansi.StringWidth(line); w > m.Width {
+			t.Fatalf("expected rendered line width <= %d, got %d", m.Width, w)
+		}
+	}
+
+	if renderCmd == nil {
+		t.Fatalf("expected scrolling up in atomic messages to schedule uncached markdown rendering")
+	}
+
+	renderedMsg := renderCmd()
+	batchMsg, ok := renderedMsg.(markdownBatchRenderedMsg)
+	if !ok {
+		if batch, isBatch := renderedMsg.(tea.BatchMsg); isBatch {
+			for _, sub := range batch {
+				if sub == nil {
+					continue
+				}
+				if candidate, ok2 := sub().(markdownBatchRenderedMsg); ok2 {
+					batchMsg = candidate
+					ok = true
+					break
+				}
+			}
+		}
+	}
+	if !ok || len(batchMsg.results) == 0 {
+		t.Fatalf("expected markdownBatchRenderedMsg with results, got %T", renderedMsg)
+	}
+
+	m = updateModel(t, m, batchMsg)
+	primary := m.Selector.GetPrimaryItem()
+	if primary == nil {
+		t.Fatalf("expected primary item in atomic selector")
+	}
+	idx := primary.Data.(int)
+	if _, cached := m.Chat.RenderCache[idx]; !cached {
+		t.Fatalf("expected message %d to be markdown-rendered in RenderCache", idx)
 	}
 }

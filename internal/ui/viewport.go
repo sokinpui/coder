@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type ChatViewport struct {
@@ -128,7 +129,11 @@ func (v ChatViewport) View() string {
 		}
 		r := start + i
 		if r < end {
-			b.WriteString(v.lines[r])
+			line := v.lines[r]
+			if v.Width > 0 && len(line) > v.Width && ansi.StringWidth(line) > v.Width {
+				line = ansi.Truncate(line, v.Width, "")
+			}
+			b.WriteString(line)
 		}
 	}
 	return b.String()

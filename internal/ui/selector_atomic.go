@@ -150,7 +150,7 @@ func (m Model) openAtomicMsgModeWithAction(action atomicMsgAction) (Model, tea.C
 	})
 
 	newModel = newModel.updateLayout()
-	return newModel, cmd
+	return newModel, tea.Batch(cmd, newModel.renderUncachedVisibleCmd())
 }
 
 func atomicActionTag(action atomicMsgAction) string {
@@ -163,6 +163,15 @@ func atomicActionTag(action atomicMsgAction) string {
 		return "gen"
 	default:
 		return "atomic"
+	}
+}
+
+func isAtomicSelectorTag(tag string) bool {
+	switch tag {
+	case "atomic", "branch", "edit", "gen":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -212,7 +221,9 @@ func (m Model) handleAtomicMsgKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool
 		if m.Selector.IsSelecting {
 			m.Selector.Cursor, m.Selector.Anchor = m.Selector.Anchor, m.Selector.Cursor
 			if p := m.Selector.GetPrimaryItem(); p != nil {
+				prevY := m.Chat.Viewport.YOffset
 				m = m.syncViewportToMessage(p.Data.(int))
+				return m, m.selectorScrollCmd(prevY), true
 			}
 		}
 		return m, nil, true

@@ -298,6 +298,7 @@ func renderHighlightedViewport(
 	lines []string,
 	yOffset int,
 	vpHeight int,
+	vpWidth int,
 	sel TextSelection,
 	getMeta func(row int) (LineMeta, bool),
 ) string {
@@ -319,6 +320,9 @@ func renderHighlightedViewport(
 			continue
 		}
 		line := strings.TrimRight(lines[r], "\r")
+		if vpWidth > 0 && len(line) > vpWidth && ansi.StringWidth(line) > vpWidth {
+			line = ansi.Truncate(line, vpWidth, "")
+		}
 		if r >= startSel.Row && r <= endSel.Row {
 			line = highlightVisibleRow(r, line, startSel, endSel, getMeta)
 		}
@@ -332,6 +336,7 @@ func (m Model) renderSelectionViewportView() string {
 		m.Chat.RenderedLines,
 		m.Chat.Viewport.YOffset,
 		m.Chat.Viewport.Height,
+		m.Chat.Viewport.Width,
 		m.Chat.Selection,
 		m.getLineMetaForRow,
 	)

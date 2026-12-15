@@ -115,6 +115,7 @@ func (m *QuickViewModel) View() string {
 			m.renderedLines,
 			m.Viewport.YOffset,
 			m.Viewport.Height,
+			m.Viewport.Width,
 			m.Selection,
 			m.getLineMetaForRow,
 		)
