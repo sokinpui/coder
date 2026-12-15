@@ -13,13 +13,17 @@ func (p *PaletteOverlay) IsVisible(main *Model) bool {
 }
 
 func (p *PaletteOverlay) View(main *Model) string {
+	return renderPaletteModal(main, main.renderView())
+}
+
+func renderPaletteModal(main *Model, bg string) string {
 	paletteContent := main.PaletteView()
 	if paletteContent == "" {
-		return main.renderView()
+		return bg
 	}
 
 	yOffset := (main.Chat.TextArea.Height() + lipgloss.Height(main.StatusView()) + 1) * -1
-	return Composite(paletteContent, main.renderView(), PositionLeft, PositionBottom, 0, yOffset)
+	return Composite(paletteContent, bg, PositionLeft, PositionBottom, 0, yOffset)
 }
 
 func (m Model) renderPaletteItem(item string, isSelected bool, description string, nameWidth int) string {

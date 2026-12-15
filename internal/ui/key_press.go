@@ -18,17 +18,22 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 	}
 
-	switch m.ActiveOverlay {
-	case overlayQuickView:
-		return m.handleKeyPressQuickView(msg)
-	case overlaySelector:
-		return m.handleKeyPressSelector(msg)
-	case overlayConfirm:
-		return m.handleKeyPressConfirm(msg)
-	case overlayBtw:
-		return m.handleKeyPressBtw(msg)
-	case overlayCommandPalette:
-		return m.handleKeyPressCommandPalette(msg)
+	if m.ActiveOverlay != overlayNone {
+		if newModel, cmd, handled := m.handleOverlayShortcut(msg); handled {
+			return newModel, cmd, true
+		}
+		switch m.ActiveOverlay {
+		case overlayQuickView:
+			return m.handleKeyPressQuickView(msg)
+		case overlaySelector:
+			return m.handleKeyPressSelector(msg)
+		case overlayConfirm:
+			return m.handleKeyPressConfirm(msg)
+		case overlayBtw:
+			return m.handleKeyPressBtw(msg)
+		case overlayCommandPalette:
+			return m.handleKeyPressCommandPalette(msg)
+		}
 	}
 
 	km := m.Keymap()
@@ -68,41 +73,7 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	}
 
 	if keyStr == "ctrl+t" && m.Session.Capabilities().Has(engine.CapToolToggle) {
-		wasAtBottom := m.Chat.Viewport.AtBottom() || m.Chat.AutoScroll
-		oldY := m.Chat.Viewport.YOffset
-		messages := m.Session.GetMessages()
-		anchorMsgIdx := -1
-		offsetInMsg := 0
-		for i := len(messages) - 1; i >= 0; i-- {
-			if offset, ok := m.Chat.MessageLineOffsets[i]; ok && offset <= oldY {
-				anchorMsgIdx = i
-				offsetInMsg = oldY - offset
-				break
-			}
-		}
-
-		switch m.ToolMode {
-		case ToolViewCompact:
-			m.ToolMode = ToolViewFull
-		default:
-			m.ToolMode = ToolViewCompact
-		}
-		m.Chat.ToolRenderCache = make(map[ToolCacheKey]string)
-		m.syncViewport(0)
-
-		totalLines := len(m.Chat.RenderedLines)
-		maxOffset := max(0, totalLines-m.Chat.Viewport.Height)
-		if wasAtBottom {
-			m.Chat.Viewport.GotoBottom()
-			m.Chat.AutoScroll = true
-			return m, m.renderUncachedCmd(), true
-		}
-
-		targetY := min(oldY, maxOffset)
-		if anchorMsgIdx != -1 && m.Chat.MessageLineOffsets[anchorMsgIdx] >= 0 {
-			targetY = min(m.Chat.MessageLineOffsets[anchorMsgIdx]+offsetInMsg, maxOffset)
-		}
-		m.Chat.Viewport.SetYOffset(max(0, targetY))
+		m.toggleToolViewMode()
 		return m, m.renderUncachedCmd(), true
 	}
 
@@ -113,6 +84,122 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return m.handleKeyPressIdle(msg)
 	}
 	return m, nil, false
+}
+
+func (m Model) handleOverlayShortcut(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+	km := m.Keymap()
+	keyStr := msg.String()
+
+	if km.Palette != "" && keyStr == km.Palette {
+		if m.ActiveOverlay == overlayCommandPalette {
+			newModel, cmd := m.closeCommandPalette()
+			return newModel, cmd, true
+		}
+		newModel, cmd := m.openCommandPalette()
+		return newModel, cmd, true
+	}
+
+	if keyStr == km.Suspend {
+		ClearKittyGraphics()
+		return m, tea.Suspend, true
+	}
+
+	switch m.ActiveOverlay {
+	case overlayQuickView, overlayBtw:
+		if keyStr == km.Branch || keyStr == km.Finder {
+			return m, nil, false
+		}
+	}
+
+	switch keyStr {
+	case km.ContextList:
+		if !m.Session.Capabilities().Has(engine.CapContextFiles) {
+			return m, nil, false
+		}
+		if m.ActiveOverlay == overlayQuickView && m.QuickView != nil && m.QuickView.Tag == "list" {
+			return m.closeQuickView()
+		}
+		newModel, cmd := m.showQuickView("/list")
+		return newModel, cmd, true
+	case km.History:
+		if m.ActiveOverlay == overlaySelector && m.Selector.Tag == "history" {
+			return m.cancelSelector()
+		}
+		newModel, cmd := m.openHistorySelector(0)
+		return newModel, cmd, true
+	case km.AddFile:
+		if m.State != stateIdle || !m.Session.Capabilities().Has(engine.CapContextFiles) {
+			return m, nil, false
+		}
+		if m.ActiveOverlay == overlaySelector && m.Selector.Tag == "addfile" {
+			return m.cancelSelector()
+		}
+		newModel, cmd := m.openAddFileSelector()
+		return newModel, cmd, true
+	case km.Finder:
+		if m.State != stateIdle || !m.Session.Capabilities().Has(engine.CapContextFiles) {
+			return m, nil, false
+		}
+		if m.ActiveOverlay == overlaySelector && m.Selector.Tag == "finder" {
+			return m.cancelSelector()
+		}
+		newModel, cmd, handled := m.openFinderSelector()
+		return newModel, cmd, handled
+	case km.Branch:
+		if !m.Session.Capabilities().Has(engine.CapBranch) {
+			return m, nil, false
+		}
+		if m.ActiveOverlay == overlaySelector && m.Selector.Tag == "atomic" {
+			return m.cancelSelector()
+		}
+		newModel, cmd := m.openAtomicMsgMode()
+		return newModel, cmd, true
+	}
+
+	if keyStr == "ctrl+t" && m.Session.Capabilities().Has(engine.CapToolToggle) {
+		m.toggleToolViewMode()
+		return m, m.renderUncachedCmd(), true
+	}
+
+	return m, nil, false
+}
+
+func (m *Model) toggleToolViewMode() {
+	wasAtBottom := m.Chat.Viewport.AtBottom() || m.Chat.AutoScroll
+	oldY := m.Chat.Viewport.YOffset
+	messages := m.Session.GetMessages()
+	anchorMsgIdx := -1
+	offsetInMsg := 0
+	for i := len(messages) - 1; i >= 0; i-- {
+		if offset, ok := m.Chat.MessageLineOffsets[i]; ok && offset <= oldY {
+			anchorMsgIdx = i
+			offsetInMsg = oldY - offset
+			break
+		}
+	}
+
+	switch m.ToolMode {
+	case ToolViewCompact:
+		m.ToolMode = ToolViewFull
+	default:
+		m.ToolMode = ToolViewCompact
+	}
+	m.Chat.ToolRenderCache = make(map[ToolCacheKey]string)
+	m.syncViewport(0)
+
+	totalLines := len(m.Chat.RenderedLines)
+	maxOffset := max(0, totalLines-m.Chat.Viewport.Height)
+	if wasAtBottom {
+		m.Chat.Viewport.GotoBottom()
+		m.Chat.AutoScroll = true
+		return
+	}
+
+	targetY := min(oldY, maxOffset)
+	if anchorMsgIdx != -1 && m.Chat.MessageLineOffsets[anchorMsgIdx] >= 0 {
+		targetY = min(m.Chat.MessageLineOffsets[anchorMsgIdx]+offsetInMsg, maxOffset)
+	}
+	m.Chat.Viewport.SetYOffset(max(0, targetY))
 }
 
 func (m Model) handleKeyPressQuickView(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
@@ -162,14 +249,8 @@ func (m Model) handleKeyPressQuickView(msg tea.KeyPressMsg) (tea.Model, tea.Cmd,
 }
 
 func (m Model) closeQuickView() (tea.Model, tea.Cmd, bool) {
-	m.ActiveOverlay = overlayNone
-	if m.QuickView != nil {
-		m.QuickView.Selection = TextSelection{}
-	}
-	if m.shouldFocusTextArea() {
-		return m, m.Chat.TextArea.Focus(), true
-	}
-	return m, nil, true
+	cmd := m.popOverlay()
+	return m, cmd, true
 }
 
 func (m Model) handleKeyPressSelector(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
@@ -352,11 +433,8 @@ func (m Model) confirmSelector() (tea.Model, tea.Cmd, bool) {
 		newModel, cmd := m.Selector.OnConfirm(m, selected, primary)
 		return newModel, cmd, true
 	}
-	m.ActiveOverlay = overlayNone
-	if m.shouldFocusTextArea() {
-		return m, m.Chat.TextArea.Focus(), true
-	}
-	return m, nil, true
+	cmd := m.popOverlay()
+	return m, cmd, true
 }
 
 func (m Model) cancelSelector() (tea.Model, tea.Cmd, bool) {
@@ -364,11 +442,8 @@ func (m Model) cancelSelector() (tea.Model, tea.Cmd, bool) {
 		newModel, cmd := m.Selector.OnCancel(m)
 		return newModel, cmd, true
 	}
-	m.ActiveOverlay = overlayNone
-	if m.shouldFocusTextArea() {
-		return m, m.Chat.TextArea.Focus(), true
-	}
-	return m, nil, true
+	cmd := m.popOverlay()
+	return m, cmd, true
 }
 
 func (m *Model) moveSelectorCursor(delta int) {
@@ -432,8 +507,8 @@ func (m Model) toggleSelectorItem(dir int) (tea.Model, tea.Cmd, bool) {
 
 func (m Model) handleKeyPressConfirm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	if m.ConfirmRequest == nil {
-		m.ActiveOverlay = overlayNone
-		return m, nil, true
+		cmd := m.popOverlay()
+		return m, cmd, true
 	}
 
 	callID := m.ConfirmRequest.CallID
@@ -473,16 +548,7 @@ func (m Model) handleKeyPressConfirm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, b
 }
 
 func (m Model) closeConfirmOverlay() (Model, tea.Cmd) {
-	m.ConfirmRequest = nil
-	if m.Btw.Active && m.Btw.RestoreAfterConfirm {
-		m.Btw.RestoreAfterConfirm = false
-		m.ActiveOverlay = overlayBtw
-		return m, m.Btw.Input.Focus()
-	}
-	m.ActiveOverlay = overlayNone
+	cmd := m.popOverlay()
 	m.syncViewportFromDirty(m.streamingTailIndex(m.Session))
-	if m.shouldFocusTextArea() {
-		return m, m.Chat.TextArea.Focus()
-	}
-	return m, nil
+	return m, cmd
 }

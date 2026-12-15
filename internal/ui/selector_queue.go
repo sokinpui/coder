@@ -38,11 +38,8 @@ func (m Model) openQueueSelector() (Model, tea.Cmd) {
 		},
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
 			if primary == nil {
-				mod.ActiveOverlay = overlayNone
-				if mod.shouldFocusTextArea() {
-					return mod, mod.Chat.TextArea.Focus()
-				}
-				return mod, nil
+				cmd := mod.popOverlay()
+				return mod, cmd
 			}
 			if mod.State != stateIdle {
 				return mod, nil
@@ -55,8 +52,9 @@ func (m Model) openQueueSelector() (Model, tea.Cmd) {
 			target := current[idx]
 			updated := append(append([]string(nil), current[:idx]...), current[idx+1:]...)
 			mod.setQueuedPrompts(updated)
-			mod.ActiveOverlay = overlayNone
-			return mod.submitInput(target, false)
+			blinkCmd := mod.popOverlay()
+			nextMod, cmd := mod.submitInput(target, false)
+			return nextMod, tea.Batch(blinkCmd, cmd)
 		},
 	})
 }
@@ -85,13 +83,9 @@ func (m Model) handleQueueKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	m.setQueuedPrompts(updated)
 
 	if len(updated) == 0 {
-		m.ActiveOverlay = overlayNone
+		blinkCmd := m.popOverlay()
 		m.StatusBarMessage = "Deleted queued message."
-		if m.shouldFocusTextArea() {
-			blinkCmd := m.Chat.TextArea.Focus()
-			return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
-		}
-		return m, clearStatusBarCmd(), true
+		return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
 	}
 
 	m = m.refreshQueueSelector()
@@ -99,21 +93,29 @@ func (m Model) handleQueueKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 }
 
 func (m Model) refreshQueueSelector() Model {
-	if m.ActiveOverlay != overlaySelector || m.Selector.Tag != queueSelectorTag {
-		return m
-	}
 	prompts := m.currentQueuedPrompts()
-	if len(prompts) == 0 {
-		m.Selector.SetItems(nil)
-		m.Selector.PreviewTitle = "Queue"
-		m.Selector.PreviewDescription = ""
-		m.Selector.PreviewContent = "No queued messages."
-		m.Selector.PreviewOffset = 0
-		return m
+	applyTo := func(sel *SelectorModel) {
+		if len(prompts) == 0 {
+			sel.SetItems(nil)
+			sel.PreviewTitle = "Queue"
+			sel.PreviewDescription = ""
+			sel.PreviewContent = "No queued messages."
+			sel.PreviewOffset = 0
+			return
+		}
+		sel.SetItems(buildQueueSelectorItems(prompts))
 	}
-
-	m.Selector.SetItems(buildQueueSelectorItems(prompts))
-	return m.updateQueuePreview(m.Selector.GetPrimaryItem())
+	if m.ActiveOverlay == overlaySelector && m.Selector.Tag == queueSelectorTag {
+		applyTo(&m.Selector)
+		return m.updateQueuePreview(m.Selector.GetPrimaryItem())
+	}
+	for i := range m.OverlayStack {
+		frame := &m.OverlayStack[i]
+		if frame.mode == overlaySelector && frame.selector != nil && frame.selector.Tag == queueSelectorTag {
+			applyTo(frame.selector)
+		}
+	}
+	return m
 }
 
 func (m Model) updateQueuePreview(current *SelectorItem) Model {

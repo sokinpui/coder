@@ -15,20 +15,19 @@ import (
 )
 
 type BtwModel struct {
-	Active              bool
-	RestoreAfterConfirm bool
-	Snapshot            []types.Message
-	Messages            []types.Message
-	Input               ChatTextArea
-	Viewport            viewport.Model
-	StreamSub           <-chan types.StreamChunk
-	CancelFunc          context.CancelFunc
-	IsStreaming         bool
-	StatusText          string
-	Width               int
-	Height              int
-	RenderCache         map[int]markdown.CachedRender
-	AutoScroll          bool
+	Active      bool
+	Snapshot    []types.Message
+	Messages    []types.Message
+	Input       ChatTextArea
+	Viewport    viewport.Model
+	StreamSub   <-chan types.StreamChunk
+	CancelFunc  context.CancelFunc
+	IsStreaming bool
+	StatusText  string
+	Width       int
+	Height      int
+	RenderCache map[int]markdown.CachedRender
+	AutoScroll  bool
 }
 
 func NewBtwModel() BtwModel {
@@ -141,6 +140,10 @@ func (o *BtwOverlay) IsVisible(main *Model) bool {
 }
 
 func (o *BtwOverlay) View(main *Model) string {
+	return renderBtwModal(main, main.renderView())
+}
+
+func renderBtwModal(main *Model, bg string) string {
 	main.Btw.layout(main.Width, main.Height)
 	main.Btw.refreshViewport(main.Chat.Spinner.View())
 
@@ -172,10 +175,29 @@ func (o *BtwOverlay) View(main *Model) string {
 	)
 
 	modal := PaletteContainerStyle.Width(main.Btw.Width).Render(body)
-	return OverlayCenter(modal, main.renderView())
+	return OverlayCenter(modal, bg)
 }
 
 func (m Model) openBtwOverlay(initialQuestion string) (Model, tea.Cmd, bool) {
+	if m.ActiveOverlay == overlayBtw || m.hasOverlayInStack(overlayBtw) {
+		if m.ActiveOverlay != overlayBtw {
+			m.removeOverlayFromStack(overlayBtw)
+			m.pushOverlay(overlayBtw)
+		}
+		m.Btw.Active = true
+		m.Btw.layout(m.Width, m.Height)
+		q := strings.TrimSpace(initialQuestion)
+		if q == "" {
+			return m, m.Btw.Input.Focus(), true
+		}
+		if m.Btw.IsStreaming {
+			m.StatusBarMessage = "Side question is already streaming."
+			return m, tea.Batch(clearStatusBarCmd(), m.Btw.Input.Focus()), true
+		}
+		newModel, cmd := m.submitBtwQuestion(q)
+		return newModel, cmd, true
+	}
+
 	sq, ok := m.Session.(engine.SideQuestioner)
 	if !ok {
 		m.StatusBarMessage = "Side questions (/btw) are not supported in this session."
@@ -191,13 +213,10 @@ func (m Model) openBtwOverlay(initialQuestion string) (Model, tea.Cmd, bool) {
 	m.Btw.reset()
 	m.Btw.Active = true
 	m.Btw.Snapshot = snapshot
+	m.pushOverlay(overlayBtw)
 	m.Btw.layout(m.Width, m.Height)
 	blinkCmd := m.Btw.Input.Focus()
 	m.Btw.refreshViewport(m.Chat.Spinner.View())
-
-	m.ActiveOverlay = overlayBtw
-	m.Chat.ShowPalette = false
-	m.Chat.TextArea.Blur()
 
 	q := strings.TrimSpace(initialQuestion)
 	if q == "" {
@@ -255,12 +274,8 @@ func (m Model) submitBtwQuestion(question string) (Model, tea.Cmd) {
 }
 
 func (m Model) closeBtwOverlay() (Model, tea.Cmd) {
-	m.Btw.reset()
-	m.ActiveOverlay = overlayNone
-	if m.shouldFocusTextArea() {
-		return m, m.Chat.TextArea.Focus()
-	}
-	return m, nil
+	cmd := m.popOverlay()
+	return m, cmd
 }
 
 func (m Model) handleKeyPressBtw(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {

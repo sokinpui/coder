@@ -2,6 +2,7 @@ package ui
 
 import (
 	"charm.land/lipgloss/v2"
+	"github.com/sokinpui/coder/internal/types"
 )
 
 type ConfirmOverlay struct{}
@@ -11,11 +12,14 @@ func (c *ConfirmOverlay) IsVisible(main *Model) bool {
 }
 
 func (c *ConfirmOverlay) View(main *Model) string {
-	if main.ConfirmRequest == nil {
-		return main.renderView()
+	return renderConfirmModal(main, main.ConfirmRequest, main.renderView())
+}
+
+func renderConfirmModal(main *Model, req *types.ToolConfirmRequest, bg string) string {
+	if req == nil {
+		return bg
 	}
 
-	req := main.ConfirmRequest
 	modalWidth := min(110, max(50, main.Width-4))
 	contentWidth := max(20, modalWidth-PaletteContainerStyle.GetHorizontalFrameSize())
 
@@ -45,5 +49,5 @@ func (c *ConfirmOverlay) View(main *Model) string {
 	)
 
 	content := PaletteContainerStyle.Width(modalWidth).Render(body)
-	return OverlayCenter(content, main.renderView())
+	return OverlayCenter(content, bg)
 }

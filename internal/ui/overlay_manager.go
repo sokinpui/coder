@@ -34,16 +34,8 @@ func (m *Manager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *Manager) View() tea.View {
 	var content string
-	for _, o := range m.Overlays {
-		if o.IsVisible(m.Main) {
-			content = o.View(m.Main)
-			break
-		}
-	}
-	if content == "" {
-		content = m.Main.renderView()
-	}
 	if m.Main != nil {
+		content = m.Main.renderOverlays()
 		content = applyCanvasTheme(content, m.Main.Width, m.Main.Height, ActiveTheme())
 	}
 	v := tea.NewView(content)

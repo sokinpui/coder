@@ -43,8 +43,12 @@ type SelectorConfig struct {
 }
 
 func (m Model) openGenericSelector(cfg SelectorConfig) (Model, tea.Cmd) {
-	m.ActiveOverlay = overlaySelector
-	m.Chat.TextArea.Blur()
+	if cfg.Tag != "" {
+		m.removeTaggedOverlayFromStack(overlaySelector, cfg.Tag)
+	}
+	if m.ActiveOverlay != overlaySelector || cfg.Tag == "" || m.Selector.Tag != cfg.Tag {
+		m.pushOverlay(overlaySelector)
+	}
 
 	m.Selector = NewSelector()
 	m.Selector.Tag = cfg.Tag
@@ -70,11 +74,8 @@ func (m Model) openGenericSelector(cfg SelectorConfig) (Model, tea.Cmd) {
 	onCancel := cfg.OnCancel
 	if onCancel == nil {
 		onCancel = func(mod Model) (tea.Model, tea.Cmd) {
-			mod.ActiveOverlay = overlayNone
-			if mod.shouldFocusTextArea() {
-				return mod, mod.Chat.TextArea.Focus()
-			}
-			return mod, nil
+			cmd := mod.popOverlay()
+			return mod, cmd
 		}
 	}
 	m.Selector.OnCancel = onCancel
@@ -110,6 +111,7 @@ func (m Model) openModelSelector(initialQuery string) (Model, tea.Cmd) {
 	}
 
 	newModel, cmd := m.openGenericSelector(SelectorConfig{
+		Tag:         "model",
 		Title:       "Switch Model [Esc/Ctrl+C: cancel | Enter: select]",
 		Placeholder: "Filter models...",
 		Items:       items,
@@ -118,12 +120,8 @@ func (m Model) openModelSelector(initialQuery string) (Model, tea.Cmd) {
 		MultiSelect: false,
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
 			if primary == nil {
-				mod.ActiveOverlay = overlayNone
-				var blinkCmd tea.Cmd
-				if mod.shouldFocusTextArea() {
-					blinkCmd = mod.Chat.TextArea.Focus()
-				}
-				return mod, blinkCmd
+				cmd := mod.popOverlay()
+				return mod, cmd
 			}
 
 			modelName := primary.ID
@@ -132,13 +130,9 @@ func (m Model) openModelSelector(initialQuery string) (Model, tea.Cmd) {
 				types.Message{Type: types.CommandMessage, Content: "/model " + modelName},
 				types.Message{Type: types.CommandResultMessage, Content: fmt.Sprintf("Switched model to: %s", modelName)},
 			)
-			mod.ActiveOverlay = overlayNone
+			blinkCmd := mod.popOverlay()
 			mod.syncViewportFromDirty(max(0, len(mod.Session.GetMessages())-2))
 			mod.Chat.Viewport.GotoBottom()
-			var blinkCmd tea.Cmd
-			if mod.shouldFocusTextArea() {
-				blinkCmd = mod.Chat.TextArea.Focus()
-			}
 			return mod, blinkCmd
 		},
 	})
@@ -169,6 +163,7 @@ func (m Model) openReasoningSelector() (Model, tea.Cmd) {
 	}
 
 	return m.openGenericSelector(SelectorConfig{
+		Tag:           "reasoning",
 		Title:         "Switch Reasoning Effort [Esc/Ctrl+C: cancel | Enter: select]",
 		Items:         items,
 		ShowSearch:    false,
@@ -177,12 +172,8 @@ func (m Model) openReasoningSelector() (Model, tea.Cmd) {
 		InitialCursor: initialCursor,
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
 			if primary == nil {
-				mod.ActiveOverlay = overlayNone
-				var blinkCmd tea.Cmd
-				if mod.shouldFocusTextArea() {
-					blinkCmd = mod.Chat.TextArea.Focus()
-				}
-				return mod, blinkCmd
+				cmd := mod.popOverlay()
+				return mod, cmd
 			}
 
 			effort := primary.ID
@@ -191,13 +182,9 @@ func (m Model) openReasoningSelector() (Model, tea.Cmd) {
 				types.Message{Type: types.CommandMessage, Content: "/reasoning " + effort},
 				types.Message{Type: types.CommandResultMessage, Content: fmt.Sprintf("Switched reasoning effort to: %s", effort)},
 			)
-			mod.ActiveOverlay = overlayNone
+			blinkCmd := mod.popOverlay()
 			mod.syncViewportFromDirty(max(0, len(mod.Session.GetMessages())-2))
 			mod.Chat.Viewport.GotoBottom()
-			var blinkCmd tea.Cmd
-			if mod.shouldFocusTextArea() {
-				blinkCmd = mod.Chat.TextArea.Focus()
-			}
 			return mod, blinkCmd
 		},
 	})
@@ -231,6 +218,7 @@ func (m Model) openModeSelector() (Model, tea.Cmd) {
 	}
 
 	return m.openGenericSelector(SelectorConfig{
+		Tag:           "mode",
 		Title:         "Switch Mode [Esc/Ctrl+C: cancel | Enter: select]",
 		Items:         items,
 		ShowSearch:    false,
@@ -239,15 +227,11 @@ func (m Model) openModeSelector() (Model, tea.Cmd) {
 		InitialCursor: initialCursor,
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
 			if primary == nil || primary.ID == mod.Session.GetMode() {
-				mod.ActiveOverlay = overlayNone
-				var blinkCmd tea.Cmd
-				if mod.shouldFocusTextArea() {
-					blinkCmd = mod.Chat.TextArea.Focus()
-				}
-				return mod, blinkCmd
+				cmd := mod.popOverlay()
+				return mod, cmd
 			}
 
-			mod.ActiveOverlay = overlayNone
+			mod.clearOverlays()
 			newModel, cmd := mod.newSession(primary.ID)
 			return newModel, cmd
 		},
@@ -284,6 +268,7 @@ func (m Model) openThemeSelector() (Model, tea.Cmd) {
 	}
 
 	return m.openGenericSelector(SelectorConfig{
+		Tag:           "theme",
 		Title:         "Switch Theme [Esc/Ctrl+C: cancel | Enter: select]",
 		Items:         items,
 		ShowSearch:    false,
@@ -291,11 +276,7 @@ func (m Model) openThemeSelector() (Model, tea.Cmd) {
 		MultiSelect:   false,
 		InitialCursor: initialCursor,
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
-			mod.ActiveOverlay = overlayNone
-			var blinkCmd tea.Cmd
-			if mod.shouldFocusTextArea() {
-				blinkCmd = mod.Chat.TextArea.Focus()
-			}
+			blinkCmd := mod.popOverlay()
 			if primary == nil {
 				return mod, blinkCmd
 			}
@@ -305,7 +286,7 @@ func (m Model) openThemeSelector() (Model, tea.Cmd) {
 	})
 }
 
-func (m Model) openFileListSelector(title, placeholder string, paths []string, onApply func(mod Model, selectedPaths []string) (tea.Model, tea.Cmd)) (Model, tea.Cmd) {
+func (m Model) openFileListSelector(tag, title, placeholder string, paths []string, onApply func(mod Model, selectedPaths []string) (tea.Model, tea.Cmd)) (Model, tea.Cmd) {
 	var items []SelectorItem
 	for _, p := range paths {
 		items = append(items, SelectorItem{
@@ -316,6 +297,7 @@ func (m Model) openFileListSelector(title, placeholder string, paths []string, o
 
 	titleWithHelp := fmt.Sprintf("%s [Esc/Ctrl+C: cancel | Tab: toggle select | Enter: apply]", strings.Trim(title, "─ "))
 	return m.openGenericSelector(SelectorConfig{
+		Tag:         tag,
 		Title:       titleWithHelp,
 		Placeholder: placeholder,
 		Items:       items,
@@ -327,21 +309,22 @@ func (m Model) openFileListSelector(title, placeholder string, paths []string, o
 			for _, item := range selected {
 				picked = append(picked, item.ID)
 			}
-			mod.ActiveOverlay = overlayNone
+			blinkCmd := mod.popOverlay()
 			if len(picked) == 0 {
-				var blinkCmd tea.Cmd
-				if mod.shouldFocusTextArea() {
-					blinkCmd = mod.Chat.TextArea.Focus()
-				}
 				return mod, blinkCmd
 			}
-			return onApply(mod, picked)
+			nextMod, applyCmd := onApply(mod, picked)
+			if updated, ok := nextMod.(Model); ok && updated.ActiveOverlay != mod.ActiveOverlay {
+				return updated, applyCmd
+			}
+			return nextMod, tea.Batch(blinkCmd, applyCmd)
 		},
 	})
 }
 
 func (m Model) openHistorySelector(initialTab int) (Model, tea.Cmd) {
 	newModel, cmd := m.openGenericSelector(SelectorConfig{
+		Tag:         "history",
 		Title:       "Chat History [Esc/q: close | /: search | Tab/h/l: switch tab | Enter: load]",
 		Tabs:        []string{"History", "Active"},
 		ActiveTab:   initialTab,
@@ -364,7 +347,7 @@ func (m Model) openHistorySelector(initialTab int) (Model, tea.Cmd) {
 				return mod, nil
 			}
 
-			mod.ActiveOverlay = overlayNone
+			_ = mod.popOverlay()
 			mod.Selector.IsSearching = false
 			mod.Selector.SearchInput.Blur()
 
@@ -381,13 +364,10 @@ func (m Model) openHistorySelector(initialTab int) (Model, tea.Cmd) {
 			return mod, loadConversationCmd(mod.Session, primary.ID)
 		},
 		OnCancel: func(mod Model) (tea.Model, tea.Cmd) {
-			mod.ActiveOverlay = overlayNone
 			mod.Selector.IsSearching = false
 			mod.Selector.SearchInput.Blur()
-			if mod.shouldFocusTextArea() {
-				return mod, mod.Chat.TextArea.Focus()
-			}
-			return mod, nil
+			cmd := mod.popOverlay()
+			return mod, cmd
 		},
 	})
 
@@ -400,9 +380,6 @@ func (m Model) openHistorySelector(initialTab int) (Model, tea.Cmd) {
 }
 
 func (m Model) refreshHistorySelectorItems() Model {
-	if m.Selector.ActiveTab != 1 {
-		return m
-	}
 	var items []SelectorItem
 	for i := len(m.ActiveSessions) - 1; i >= 0; i-- {
 		sess := m.ActiveSessions[i]
@@ -421,7 +398,15 @@ func (m Model) refreshHistorySelectorItems() Model {
 			Data:        sess,
 		})
 	}
-	m.Selector.SetItems(items)
+	if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 1 && len(m.Selector.Tabs) > 0 {
+		m.Selector.SetItems(items)
+	}
+	for i := range m.OverlayStack {
+		frame := &m.OverlayStack[i]
+		if frame.mode == overlaySelector && frame.selector != nil && frame.selector.ActiveTab == 1 && len(frame.selector.Tabs) > 0 {
+			frame.selector.SetItems(items)
+		}
+	}
 	return m
 }
 
@@ -452,6 +437,7 @@ func (m Model) openTemplateSelector() (Model, tea.Cmd) {
 	}
 
 	return m.openGenericSelector(SelectorConfig{
+		Tag:                "template",
 		Title:              "Prompt Templates [Esc/Ctrl+C: close | /: search | Enter: apply template | C-d/C-u: scroll preview]",
 		Placeholder:        "Filter templates...",
 		Items:              items,
@@ -476,24 +462,18 @@ func (m Model) openTemplateSelector() (Model, tea.Cmd) {
 			return mod
 		},
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
-			mod.ActiveOverlay = overlayNone
 			if primary == nil {
-				var blinkCmd tea.Cmd
-				if mod.shouldFocusTextArea() {
-					blinkCmd = mod.Chat.TextArea.Focus()
-				}
+				blinkCmd := mod.popOverlay()
 				return mod, blinkCmd
 			}
 			if tmpl, ok := primary.Data.(templates.Template); ok {
 				cmdOut, _ := mod.Session.ExecuteCommand("/template " + tmpl.Name)
 				if cmdOut.SubmitPrompt != "" {
+					mod.clearOverlays()
 					return mod.submitPrompt(cmdOut.SubmitPrompt)
 				}
 			}
-			var blinkCmd tea.Cmd
-			if mod.shouldFocusTextArea() {
-				blinkCmd = mod.Chat.TextArea.Focus()
-			}
+			blinkCmd := mod.popOverlay()
 			return mod, blinkCmd
 		},
 	})
@@ -526,6 +506,7 @@ func (m Model) openSkillsSelector() (Model, tea.Cmd) {
 	}
 
 	return m.openGenericSelector(SelectorConfig{
+		Tag:                "skills",
 		Title:              "Skills Catalog [Esc/Ctrl+C: close | /: search | Enter: use skill | C-d/C-u: scroll preview]",
 		Placeholder:        "Filter skills...",
 		Items:              items,
@@ -550,21 +531,13 @@ func (m Model) openSkillsSelector() (Model, tea.Cmd) {
 			return mod
 		},
 		OnConfirm: func(mod Model, selected []SelectorItem, primary *SelectorItem) (tea.Model, tea.Cmd) {
-			mod.ActiveOverlay = overlayNone
+			blinkCmd := mod.popOverlay()
 			if primary == nil {
-				var blinkCmd tea.Cmd
-				if mod.shouldFocusTextArea() {
-					blinkCmd = mod.Chat.TextArea.Focus()
-				}
 				return mod, blinkCmd
 			}
 			if sk, ok := primary.Data.(skills.Skill); ok {
 				mod.Chat.TextArea.SetValue("@ " + commands.FormatArg(sk.Path) + " ")
 				mod.Chat.TextArea.CursorEnd()
-			}
-			var blinkCmd tea.Cmd
-			if mod.shouldFocusTextArea() {
-				blinkCmd = mod.Chat.TextArea.Focus()
 			}
 			return mod, blinkCmd
 		},

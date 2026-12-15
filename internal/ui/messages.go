@@ -128,27 +128,30 @@ func (m Model) handleMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		return m, spinnerCmd, true
 
 	case addFilesListResultMsg:
-		if m.ActiveOverlay != overlaySelector || !m.Selector.IsLoading {
-			return m, nil, true
-		}
-
-		m.Selector.IsLoading = false
-		if len(msg.items) == 0 {
-			m.ActiveOverlay = overlayNone
-			m.StatusBarMessage = "No files or directories found."
-			var blinkCmd tea.Cmd
-			if m.State == stateIdle {
-				blinkCmd = m.Chat.TextArea.Focus()
-			}
-			return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
-		}
-
 		var items []SelectorItem
 		for _, p := range msg.items {
 			items = append(items, SelectorItem{
 				ID:    p,
 				Title: p,
 			})
+		}
+		if m.ActiveOverlay == overlaySelector && m.Selector.IsLoading {
+			m.Selector.IsLoading = false
+			if len(items) == 0 {
+				blinkCmd := m.popOverlay()
+				m.StatusBarMessage = "No files or directories found."
+				return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
+			}
+			m.Selector.SetItems(items)
+			return m, nil, true
+		}
+		for i := range m.OverlayStack {
+			frame := &m.OverlayStack[i]
+			if frame.mode == overlaySelector && frame.selector != nil && frame.selector.IsLoading {
+				frame.selector.IsLoading = false
+				frame.selector.SetItems(items)
+				break
+			}
 		}
 		return m, nil, true
 

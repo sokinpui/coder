@@ -240,12 +240,8 @@ func (m Model) handleQuickViewMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		if mouse.X < rect.modalX || mouse.X >= rect.modalX+rect.modalW ||
 			mouse.Y < rect.modalY || mouse.Y >= rect.modalY+rect.modalH {
-			m.ActiveOverlay = overlayNone
-			m.QuickView.Selection = TextSelection{}
-			if m.shouldFocusTextArea() {
-				return m, m.Chat.TextArea.Focus()
-			}
-			return m, nil
+			cmd := m.popOverlay()
+			return m, cmd
 		}
 
 		relX := clamp(mouse.X-rect.vpX, 0, max(0, rect.vpW))

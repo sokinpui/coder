@@ -16,12 +16,9 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	case historyListResultMsg:
 		if msg.err != nil {
 			m.StatusBarMessage = fmt.Sprintf("Error loading history: %v", msg.err)
-			if m.ActiveOverlay == overlaySelector {
-				m.ActiveOverlay = overlayNone
-			}
 			var blinkCmd tea.Cmd
-			if m.State == stateIdle && m.ActiveOverlay == overlayNone {
-				blinkCmd = m.Chat.TextArea.Focus()
+			if m.ActiveOverlay == overlaySelector && m.Selector.Tag == "history" {
+				blinkCmd = m.popOverlay()
 			}
 			return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
 		}
@@ -44,16 +41,25 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			})
 		}
 
-		if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 0 {
-			m.Selector.SetItems(selectorItems)
+		applyHistoryItems := func(sel *SelectorModel) {
+			sel.SetItems(selectorItems)
 			currentFilename := m.Session.GetHistoryFilename()
 			if currentFilename != "" {
 				for i, item := range selectorItems {
 					if item.ID == currentFilename {
-						m.Selector.Cursor = i
+						sel.Cursor = i
 						break
 					}
 				}
+			}
+		}
+		if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 0 && len(m.Selector.Tabs) > 0 {
+			applyHistoryItems(&m.Selector)
+		}
+		for i := range m.OverlayStack {
+			frame := &m.OverlayStack[i]
+			if frame.mode == overlaySelector && frame.selector != nil && frame.selector.ActiveTab == 0 && len(frame.selector.Tabs) > 0 {
+				applyHistoryItems(frame.selector)
 			}
 		}
 		return m, nil, true
@@ -119,7 +125,7 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	case conversationLoadedMsg:
 		if msg.err != nil {
 			m.StatusBarMessage = fmt.Sprintf("Error loading conversation: %v", msg.err)
-			m.ActiveOverlay = overlayNone
+			m.clearOverlays()
 			var blinkCmd tea.Cmd
 			if m.State == stateIdle {
 				blinkCmd = m.Chat.TextArea.Focus()
@@ -130,7 +136,7 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.syncSessionDraft()
 		oldSess := m.Session
 
-		m.ActiveOverlay = overlayNone
+		m.clearOverlays()
 		m.Session = msg.sess
 		m.Chat.EventSub = nil
 		m.ClearCache()
@@ -181,7 +187,7 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	case switchActiveSessionMsg:
 		m.syncSessionDraft()
 		oldSess := m.Session
-		m.ActiveOverlay = overlayNone
+		m.clearOverlays()
 		m.Session = msg.sess
 		m.Chat.EventSub = m.Chat.SessionSubs[msg.sess.GetID()]
 		m.syncActiveQueue()
@@ -240,9 +246,7 @@ func (m Model) handleSessionMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if !targetSess.IsStreaming() {
 			targetSess.ReleaseMemory()
 		}
-		if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 1 && len(m.Selector.Tabs) > 0 {
-			m = m.refreshHistorySelectorItems()
-		}
+		m = m.refreshHistorySelectorItems()
 		return m, nil, true
 	}
 

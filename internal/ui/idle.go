@@ -34,7 +34,7 @@ func (m Model) handleEvent(event types.Event) (tea.Model, tea.Cmd) {
 
 	case types.ShellExecutionStarted:
 		cmdStr, _ := event.Data.(string)
-		m.ActiveOverlay = overlayNone
+		m.clearOverlays()
 		m.Chat.TextArea.Blur()
 		return m, execShellCmd(cmdStr)
 
@@ -54,7 +54,7 @@ func (m Model) newSession(mode string) (Model, tea.Cmd) {
 		return m, nil
 	}
 
-	m.ActiveOverlay = overlayNone
+	m.clearOverlays()
 	m.Session = newSess
 	m.ClearCache()
 	m.addActiveSession(newSess)
@@ -126,7 +126,7 @@ func (m Model) submitInput(input string, resetTextArea bool) (tea.Model, tea.Cmd
 		}
 		return m.newSession(cmdOut.Mode)
 	case types.ShellExecutionStarted:
-		m.ActiveOverlay = overlayNone
+		m.clearOverlays()
 		m.Chat.TextArea.Blur()
 		if resetTextArea {
 			m.resetInput()
@@ -149,6 +149,7 @@ func (m Model) submitInput(input string, resetTextArea bool) (tea.Model, tea.Cmd
 	}
 
 	if cmdOut.SubmitPrompt != "" {
+		m.clearOverlays()
 		return m.submitPrompt(cmdOut.SubmitPrompt)
 	}
 
@@ -336,7 +337,7 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 				m.StatusBarMessage = "No project source files in context."
 				return m, clearStatusBarCmd(), true
 			}
-			newModel, cmd := m.openFileListSelector("Exclude Files", "Filter files to exclude...", files, func(mod Model, selected []string) (tea.Model, tea.Cmd) {
+			newModel, cmd := m.openFileListSelector("exclude", "Exclude Files", "Filter files to exclude...", files, func(mod Model, selected []string) (tea.Model, tea.Cmd) {
 				cmdStr := "/exclude " + commands.FormatArgs(selected)
 				cmdOut, _ := mod.Session.ExecuteCommand(cmdStr)
 				return mod.handleEvent(types.Event{Type: cmdOut.Type, Data: cmdOut.Payload})
@@ -417,6 +418,7 @@ func (m Model) handleUICommand(input string, resetInput bool) (tea.Model, tea.Cm
 		if m.Chat.CompactCancel != nil {
 			m.Chat.CompactCancel()
 		}
+		m.clearOverlays()
 		ctx, cancel := context.WithCancel(context.Background())
 		m.Chat.CompactCancel = cancel
 		m.State = stateThinking
@@ -590,35 +592,15 @@ func (m Model) handleKeyPressIdle(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool
 		return newModel, cmd, true
 
 	case km.Finder:
-		if !m.Session.Capabilities().Has(engine.CapContextFiles) {
-			return m, nil, false
-		}
-		ctxCtrl, ok := m.Session.(engine.ContextController)
-		if !ok {
-			return m, nil, false
-		}
-		files := ctxCtrl.GetContextFiles()
-		if len(files) == 0 {
-			m.StatusBarMessage = "No project source files in context."
-			return m, clearStatusBarCmd(), true
-		}
-		newModel, cmd := m.openFileListSelector("Search Context Files", "Search context files...", files, func(mod Model, selected []string) (tea.Model, tea.Cmd) {
-			return mod, openFilesInEditorCmd(selected)
-		})
-		return newModel, cmd, true
+		newModel, cmd, handled := m.openFinderSelector()
+		return newModel, cmd, handled
 
 	case km.AddFile:
 		if !m.Session.Capabilities().Has(engine.CapContextFiles) {
 			return m, nil, false
 		}
-		cfg := m.Session.GetConfig()
-		newModel, cmd := m.openFileListSelector("Add Files to Context", "Search files/directories to add...", nil, func(mod Model, selected []string) (tea.Model, tea.Cmd) {
-			cmdStr := "/file " + commands.FormatArgs(selected)
-			cmdOut, _ := mod.Session.ExecuteCommand(cmdStr)
-			return mod.handleEvent(types.Event{Type: cmdOut.Type, Data: cmdOut.Payload})
-		})
-		newModel.Selector.IsLoading = true
-		return newModel, tea.Batch(cmd, scanAddFilesCmd(cfg.Coder.Context.Exclusions), m.Chat.Spinner.Tick), true
+		newModel, cmd := m.openAddFileSelector()
+		return newModel, cmd, true
 
 	case km.ApplyITF:
 		if !m.Session.Capabilities().Has(engine.CapITF) {
@@ -638,6 +620,36 @@ func (m Model) handleKeyPressIdle(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool
 	return m, nil, false
 }
 
+func (m Model) openFinderSelector() (Model, tea.Cmd, bool) {
+	if !m.Session.Capabilities().Has(engine.CapContextFiles) {
+		return m, nil, false
+	}
+	ctxCtrl, ok := m.Session.(engine.ContextController)
+	if !ok {
+		return m, nil, false
+	}
+	files := ctxCtrl.GetContextFiles()
+	if len(files) == 0 {
+		m.StatusBarMessage = "No project source files in context."
+		return m, clearStatusBarCmd(), true
+	}
+	newModel, cmd := m.openFileListSelector("finder", "Search Context Files", "Search context files...", files, func(mod Model, selected []string) (tea.Model, tea.Cmd) {
+		return mod, openFilesInEditorCmd(selected)
+	})
+	return newModel, cmd, true
+}
+
+func (m Model) openAddFileSelector() (Model, tea.Cmd) {
+	cfg := m.Session.GetConfig()
+	newModel, cmd := m.openFileListSelector("addfile", "Add Files to Context", "Search files/directories to add...", nil, func(mod Model, selected []string) (tea.Model, tea.Cmd) {
+		cmdStr := "/file " + commands.FormatArgs(selected)
+		cmdOut, _ := mod.Session.ExecuteCommand(cmdStr)
+		return mod.handleEvent(types.Event{Type: cmdOut.Type, Data: cmdOut.Payload})
+	})
+	newModel.Selector.IsLoading = true
+	return newModel, tea.Batch(cmd, scanAddFilesCmd(cfg.Coder.Context.Exclusions), m.Chat.Spinner.Tick)
+}
+
 func (m Model) showQuickView(cmdName string) (tea.Model, tea.Cmd) {
 	ctrl, ok := m.Session.(commands.SessionController)
 	if !ok {
@@ -645,7 +657,16 @@ func (m Model) showQuickView(cmdName string) (tea.Model, tea.Cmd) {
 	}
 
 	res, _, _ := commands.ProcessCommand(cmdName, ctrl)
+	tag := strings.TrimPrefix(cmdName, "/")
+	m.removeTaggedOverlayFromStack(overlayQuickView, tag)
+	if m.ActiveOverlay != overlayQuickView || m.QuickView == nil || m.QuickView.Tag != tag {
+		m.pushOverlay(overlayQuickView)
+	}
+	if m.QuickView == nil {
+		m.QuickView = NewQuickView()
+	}
 	rect := m.quickViewBounds()
+	m.QuickView.Tag = tag
 	m.QuickView.GlamourRenderer = m.GlamourRenderer
 	m.QuickView.Selection = TextSelection{}
 	m.QuickView.SetMessages([]types.Message{
@@ -653,8 +674,6 @@ func (m Model) showQuickView(cmdName string) (tea.Model, tea.Cmd) {
 	})
 	m.QuickView.EnsureRendered(rect.modalW, rect.vpW, rect.vpH)
 	m.QuickView.Viewport.GotoTop()
-	m.ActiveOverlay = overlayQuickView
-	m.Chat.TextArea.Blur()
 	return m, nil
 }
 

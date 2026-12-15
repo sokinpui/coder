@@ -45,6 +45,7 @@ func Composite(fg, bg string, xPos, yPos Position, xOff, yOff int) string {
 
 	fgLines := strings.Split(strings.ReplaceAll(fg, "\r\n", "\n"), "\n")
 	bgLines := strings.Split(strings.ReplaceAll(bg, "\r\n", "\n"), "\n")
+	fgHeight = len(fgLines)
 	var sb strings.Builder
 
 	for i, bgLine := range bgLines {

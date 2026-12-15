@@ -317,36 +317,43 @@ func (o *CommandPaletteOverlay) IsVisible(main *Model) bool {
 }
 
 func (o *CommandPaletteOverlay) View(main *Model) string {
+	return renderCommandPaletteModal(main, &main.CommandPalette, main.renderView())
+}
+
+func renderCommandPaletteModal(main *Model, cp *CommandPaletteModel, bg string) string {
+	if cp == nil {
+		return bg
+	}
 	maxWidth := max(44, main.Width-4)
 	maxHeight := max(10, main.Height-4)
 	modalWidth := min(124, maxWidth)
 	modalHeight := min(26, maxHeight)
 
 	innerWidth := max(20, modalWidth-PaletteContainerStyle.GetHorizontalFrameSize())
-	main.CommandPalette.Width = modalWidth
-	main.CommandPalette.Height = modalHeight
-	main.CommandPalette.Input.SetWidth(max(10, innerWidth-lipgloss.Width(main.CommandPalette.Input.Prompt)-1))
+	cp.Width = modalWidth
+	cp.Height = modalHeight
+	cp.Input.SetWidth(max(10, innerWidth-lipgloss.Width(cp.Input.Prompt)-1))
 
 	header := PaletteHeaderStyle.Render("Command Palette [Esc: close | C-j/C-k: move | Tab: complete | Enter: run]")
-	inputLine := main.CommandPalette.Input.View()
+	inputLine := cp.Input.View()
 
 	var listBuf strings.Builder
-	items := main.CommandPalette.Items
+	items := cp.Items
 	if len(items) == 0 {
 		listBuf.WriteString(ToolMutedStyle.Render("  Press Enter to run typed command..."))
 	} else {
 		maxItems := clamp(modalHeight-6, 4, 16)
-		if main.CommandPalette.Cursor < main.CommandPalette.Offset {
-			main.CommandPalette.Offset = main.CommandPalette.Cursor
-		} else if main.CommandPalette.Cursor >= main.CommandPalette.Offset+maxItems {
-			main.CommandPalette.Offset = main.CommandPalette.Cursor - maxItems + 1
+		if cp.Cursor < cp.Offset {
+			cp.Offset = cp.Cursor
+		} else if cp.Cursor >= cp.Offset+maxItems {
+			cp.Offset = cp.Cursor - maxItems + 1
 		}
 		maxOffset := max(0, len(items)-maxItems)
-		if main.CommandPalette.Offset > maxOffset {
-			main.CommandPalette.Offset = maxOffset
+		if cp.Offset > maxOffset {
+			cp.Offset = maxOffset
 		}
 
-		start := main.CommandPalette.Offset
+		start := cp.Offset
 		end := min(start+maxItems, len(items))
 
 		maxDisplayWidth := 0
@@ -361,7 +368,7 @@ func (o *CommandPaletteOverlay) View(main *Model) string {
 
 		for i := start; i < end; i++ {
 			item := items[i]
-			isCursor := i == main.CommandPalette.Cursor
+			isCursor := i == cp.Cursor
 			prefix := "  "
 			if isCursor {
 				prefix = "▸ "
@@ -405,26 +412,21 @@ func (o *CommandPaletteOverlay) View(main *Model) string {
 	)
 
 	content := PaletteContainerStyle.Width(modalWidth).Render(body)
-	return OverlayCenter(content, main.renderView())
+	return OverlayCenter(content, bg)
 }
 
 func (m Model) openCommandPalette() (Model, tea.Cmd) {
-	m.ActiveOverlay = overlayCommandPalette
-	m.Chat.ShowPalette = false
-	m.Chat.Selection.Active = false
-	m.Chat.Selection.Dragging = false
-	m.Chat.TextArea.Blur()
+	m.removeOverlayFromStack(overlayCommandPalette)
+	if m.ActiveOverlay != overlayCommandPalette {
+		m.pushOverlay(overlayCommandPalette)
+	}
 	blinkCmd := m.CommandPalette.open(m)
 	return m, blinkCmd
 }
 
 func (m Model) closeCommandPalette() (Model, tea.Cmd) {
-	m.ActiveOverlay = overlayNone
-	m.CommandPalette.Input.Reset()
-	if m.shouldFocusTextArea() {
-		return m, m.Chat.TextArea.Focus()
-	}
-	return m, nil
+	cmd := m.popOverlay()
+	return m, cmd
 }
 
 func (m Model) handleKeyPressCommandPalette(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
@@ -479,51 +481,51 @@ func (m Model) handleKeyPressCommandPalette(msg tea.KeyPressMsg) (tea.Model, tea
 
 func (m Model) executeCommandPaletteSelection() (tea.Model, tea.Cmd, bool) {
 	cmdLine := m.CommandPalette.resolveSubmitCommand(m)
-	m.ActiveOverlay = overlayNone
-	m.CommandPalette.Input.Reset()
+	popCmd := m.popOverlay()
 
 	if strings.TrimSpace(cmdLine) == "" {
-		if m.shouldFocusTextArea() {
-			return m, m.Chat.TextArea.Focus(), true
-		}
-		return m, nil, true
+		return m, popCmd, true
 	}
 
 	if m.State != stateIdle {
 		cmdName, args, isCmd := commands.ParseCommand(cmdLine)
 		if isCmd && isImmediateStreamingCommand(cmdName, args) {
+			prevOverlay := m.ActiveOverlay
+			prevStackLen := len(m.OverlayStack)
 			nextModel, cmd := m.submitInput(cmdLine, false)
-			if updated, ok := nextModel.(Model); ok && updated.ActiveOverlay == overlayNone && updated.shouldFocusTextArea() && !updated.Chat.TextArea.Focused() {
-				blinkCmd := updated.Chat.TextArea.Focus()
-				return updated, tea.Batch(cmd, blinkCmd), true
+			if updated, ok := nextModel.(Model); ok && (updated.ActiveOverlay != prevOverlay || len(updated.OverlayStack) != prevStackLen) {
+				return updated, cmd, true
 			}
-			return nextModel, cmd, true
+			return nextModel, tea.Batch(popCmd, cmd), true
 		}
 
 		if m.canInputWhileStreaming() {
 			m.enqueuePrompt(cmdLine)
 			m.StatusBarMessage = fmt.Sprintf("Queued: %s", TruncateSingleLine(cmdLine, 50))
-			if m.shouldFocusTextArea() {
-				blinkCmd := m.Chat.TextArea.Focus()
-				return m, tea.Batch(clearStatusBarCmd(), blinkCmd), true
-			}
-			return m, clearStatusBarCmd(), true
+			return m, tea.Batch(clearStatusBarCmd(), popCmd), true
 		}
 
 		m.StatusBarMessage = fmt.Sprintf("Cannot run %s while generation is in progress.", TruncateSingleLine(cmdLine, 40))
-		return m, clearStatusBarCmd(), true
+		return m, tea.Batch(clearStatusBarCmd(), popCmd), true
 	}
 
+	prevOverlay := m.ActiveOverlay
+	prevStackLen := len(m.OverlayStack)
 	nextModel, cmd := m.submitInput(cmdLine, false)
 	cmdName, _, isCmd := commands.ParseCommand(cmdLine)
 	if updated, ok := nextModel.(Model); ok {
-		if updated.ActiveOverlay == overlayNone && updated.shouldFocusTextArea() && !updated.Chat.TextArea.Focused() && (!isCmd || (cmdName != "shell" && cmdName != "!")) {
-			blinkCmd := updated.Chat.TextArea.Focus()
-			return updated, tea.Batch(cmd, blinkCmd), true
+		if updated.ActiveOverlay != prevOverlay || len(updated.OverlayStack) != prevStackLen {
+			return updated, cmd, true
 		}
-		return updated, cmd, true
+		if isCmd && (cmdName == "shell" || cmdName == "!") {
+			return updated, cmd, true
+		}
+		if updated.ActiveOverlay == overlayNone && !updated.shouldFocusTextArea() {
+			return updated, cmd, true
+		}
+		return updated, tea.Batch(popCmd, cmd), true
 	}
-	return nextModel, cmd, true
+	return nextModel, tea.Batch(popCmd, cmd), true
 }
 
 func isImmediateStreamingCommand(cmdName, args string) bool {

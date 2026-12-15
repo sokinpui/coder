@@ -10,6 +10,7 @@ import (
 )
 
 type QuickViewModel struct {
+	Tag             string
 	Viewport        ChatViewport
 	GlamourRenderer *markdown.Renderer
 	Selection       TextSelection
@@ -130,14 +131,21 @@ func (f *QuickViewOverlay) IsVisible(main *Model) bool {
 }
 
 func (f *QuickViewOverlay) View(main *Model) string {
-	rect := main.quickViewBounds()
-	main.QuickView.GlamourRenderer = main.GlamourRenderer
-	main.QuickView.EnsureRendered(rect.modalW, rect.vpW, rect.vpH)
+	return renderQuickViewModal(main, main.QuickView, main.renderView())
+}
 
-	quickViewContent := main.QuickView.View()
+func renderQuickViewModal(main *Model, qv *QuickViewModel, bg string) string {
+	if qv == nil {
+		return bg
+	}
+	rect := main.quickViewBounds()
+	qv.GlamourRenderer = main.GlamourRenderer
+	qv.EnsureRendered(rect.modalW, rect.vpW, rect.vpH)
+
+	quickViewContent := qv.View()
 	if quickViewContent == "" {
-		return main.renderView()
+		return bg
 	}
 
-	return OverlayCenter(quickViewContent, main.renderView())
+	return OverlayCenter(quickViewContent, bg)
 }

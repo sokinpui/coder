@@ -79,7 +79,7 @@ func (m Model) handleProcessMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.Chat.Viewport.GotoBottom()
 			return m, nil, true
 		}
-		if m.State == stateIdle {
+		if m.shouldFocusTextArea() {
 			return m, m.Chat.TextArea.Focus(), true
 		}
 		return m, nil, true

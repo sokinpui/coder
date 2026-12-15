@@ -36,9 +36,11 @@ func (m Model) handleStreamMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 				m.State = stateIdle
 				m.StatusText = ""
 				if m.ActiveOverlay == overlayConfirm {
-					m.ActiveOverlay = overlayNone
+					_ = m.popOverlay()
+				} else {
+					m.removeOverlayFromStack(overlayConfirm)
+					m.ConfirmRequest = nil
 				}
-				m.ConfirmRequest = nil
 				m.syncViewportFromDirty(m.streamingTailIndex(targetSess))
 				if m.Chat.AutoScroll {
 					m.Chat.Viewport.GotoBottom()
@@ -51,7 +53,7 @@ func (m Model) handleStreamMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 					m.Chat.TextArea.Focus()
 				}
 				m.syncSessionDraft()
-			} else if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 1 && len(m.Selector.Tabs) > 0 {
+			} else {
 				m = m.refreshHistorySelectorItems()
 			}
 			return m, saveConversationCmd(targetSess), true
@@ -59,11 +61,9 @@ func (m Model) handleStreamMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 
 		if msg.event.Kind == types.EventToolConfirm && isActive {
 			m.ConfirmRequest = msg.event.Confirm
-			if m.ActiveOverlay == overlayBtw {
-				m.Btw.RestoreAfterConfirm = true
+			if m.ActiveOverlay != overlayConfirm {
+				m.pushOverlay(overlayConfirm)
 			}
-			m.ActiveOverlay = overlayConfirm
-			m.Chat.TextArea.Blur()
 			m.syncViewportFromDirty(m.streamingTailIndex(targetSess))
 			if m.Chat.AutoScroll {
 				m.Chat.Viewport.GotoBottom()
@@ -211,13 +211,15 @@ func (m Model) handleStreamMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 
 		m.Chat.IsStreaming = false
 		m.State = stateIdle
-		if m.ActiveOverlay == overlayConfirm {
-			m.ActiveOverlay = overlayNone
-		}
-		m.ConfirmRequest = nil
 		var focusCmd tea.Cmd
-		if m.ActiveOverlay == overlayNone {
-			focusCmd = m.Chat.TextArea.Focus()
+		if m.ActiveOverlay == overlayConfirm {
+			focusCmd = m.popOverlay()
+		} else {
+			m.removeOverlayFromStack(overlayConfirm)
+			m.ConfirmRequest = nil
+			if m.ActiveOverlay == overlayNone {
+				focusCmd = m.Chat.TextArea.Focus()
+			}
 		}
 
 		m.Chat.EventSub = nil
@@ -232,7 +234,7 @@ func (m Model) handleStreamMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			nextInput := q[0]
 			m.setQueuedPrompts(q[1:])
 			nextModel, nextCmd := m.submitInput(nextInput, false)
-			if updated, ok := nextModel.(Model); ok && updated.ActiveOverlay == overlaySelector && updated.Selector.Tag == queueSelectorTag {
+			if updated, ok := nextModel.(Model); ok {
 				updated = updated.refreshQueueSelector()
 				nextModel = updated
 			}
@@ -249,7 +251,7 @@ func (m Model) handleStreamMessage(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if !m.Chat.LastInteractionFailed {
 			cmds = append(cmds, m.updateTokenCountCmd())
 		}
-		if focusCmd != nil && m.shouldFocusTextArea() {
+		if focusCmd != nil {
 			cmds = append(cmds, focusCmd)
 		}
 
@@ -367,7 +369,7 @@ func (m Model) finishBackgroundSession(targetSess engine.EngineSession) (tea.Mod
 		}
 	}
 
-	if m.ActiveOverlay == overlaySelector && m.Selector.ActiveTab == 1 && len(m.Selector.Tabs) > 0 {
+	if true {
 		m = m.refreshHistorySelectorItems()
 	}
 	if cmd := m.retireSessionCmd(targetSess); cmd != nil {

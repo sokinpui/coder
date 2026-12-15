@@ -36,6 +36,7 @@ type Model struct {
 	Session             engine.EngineSession
 	State               state
 	ActiveOverlay       overlayMode
+	OverlayStack        []overlayFrame
 	Quitting            bool
 	ConfirmRequest      *types.ToolConfirmRequest
 	Height              int
@@ -122,6 +123,12 @@ func (m *Model) ClearCache() {
 	if m.QuickView != nil {
 		m.QuickView.needsRender = true
 		m.QuickView.Selection = TextSelection{}
+	}
+	for _, frame := range m.OverlayStack {
+		if frame.quickView != nil {
+			frame.quickView.needsRender = true
+			frame.quickView.Selection = TextSelection{}
+		}
 	}
 }
 
@@ -449,7 +456,7 @@ func (m Model) needsSpinner() bool {
 	if m.Btw.IsStreaming {
 		return true
 	}
-	if m.ActiveOverlay == overlaySelector && m.Selector.IsLoading {
+	if m.hasLoadingSelector() {
 		return true
 	}
 	for _, s := range m.ActiveSessions {
@@ -486,6 +493,14 @@ func (m *Model) applyActiveTheme() tea.Cmd {
 	m.Chat.Spinner.Style = GeneratingStatusStyle
 	m.Selector.RefreshTheme()
 	m.CommandPalette.RefreshTheme()
+	for i := range m.OverlayStack {
+		if m.OverlayStack[i].selector != nil {
+			m.OverlayStack[i].selector.RefreshTheme()
+		}
+		if m.OverlayStack[i].commandPalette != nil {
+			m.OverlayStack[i].commandPalette.RefreshTheme()
+		}
+	}
 	m.ClearCache()
 	if renderer, err := markdown.NewRenderer(m.Chat.Viewport.Width); err == nil {
 		m.GlamourRenderer = renderer

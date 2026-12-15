@@ -68,12 +68,8 @@ func (m Model) cancelGeneration() (Model, tea.Cmd) {
 		if approver, ok := m.Session.(engine.ToolApprover); ok {
 			_ = approver.RespondToolConfirmation(m.ConfirmRequest.CallID, types.ToolConfirmResponse{Approved: false})
 		}
-		m.ConfirmRequest = nil
 	}
-	if m.Btw.Active {
-		m.Btw.reset()
-	}
-	m.ActiveOverlay = overlayNone
+	m.clearOverlays()
 	m.Session.Cancel()
 	m.Chat.IsStreaming = false
 	m.Chat.IsAIRendering = false

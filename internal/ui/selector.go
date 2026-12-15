@@ -477,32 +477,39 @@ func (s *SelectorOverlay) IsVisible(main *Model) bool {
 }
 
 func (s *SelectorOverlay) View(main *Model) string {
+	return renderSelectorModal(main, &main.Selector, main.renderView())
+}
+
+func renderSelectorModal(main *Model, sel *SelectorModel, bg string) string {
+	if sel == nil {
+		return bg
+	}
 	maxWidth := max(40, main.Width-4)
 	maxHeight := max(10, main.Height-4)
 
 	modalWidth := min(132, maxWidth)
 	modalHeight := min(30, maxHeight)
-	if main.Selector.ShowPreview {
+	if sel.ShowPreview {
 		modalWidth = max(60, min((main.Width*9)/10, maxWidth))
 		modalHeight = max(18, min((main.Height*85)/100, maxHeight))
 	}
-	if main.Selector.CustomWidth > 0 {
-		modalWidth = min(main.Selector.CustomWidth, maxWidth)
+	if sel.CustomWidth > 0 {
+		modalWidth = min(sel.CustomWidth, maxWidth)
 	}
-	if main.Selector.CustomHeight > 0 {
-		modalHeight = min(main.Selector.CustomHeight, maxHeight)
+	if sel.CustomHeight > 0 {
+		modalHeight = min(sel.CustomHeight, maxHeight)
 	}
-	main.Selector.Width = modalWidth
-	main.Selector.Height = modalHeight
-	if main.Selector.ShowPreview {
-		main.Selector.SearchInput.SetWidth(max(10, (modalWidth*45/100)-12))
+	sel.Width = modalWidth
+	sel.Height = modalHeight
+	if sel.ShowPreview {
+		sel.SearchInput.SetWidth(max(10, (modalWidth*45/100)-12))
 	} else {
-		main.Selector.SearchInput.SetWidth(max(10, modalWidth-PaletteContainerStyle.GetHorizontalFrameSize()-2))
+		sel.SearchInput.SetWidth(max(10, modalWidth-PaletteContainerStyle.GetHorizontalFrameSize()-2))
 	}
 
-	content := main.Selector.View(main)
+	content := sel.View(main)
 	if content == "" {
-		return main.renderView()
+		return bg
 	}
-	return OverlayCenter(content, main.renderView())
+	return OverlayCenter(content, bg)
 }
