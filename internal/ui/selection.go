@@ -127,6 +127,10 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m.handleContextPreviewMouseMsg(msg)
 	}
 
+	if m.ActiveOverlay == overlayBtw && m.Btw.Active {
+		return m.handleBtwMouseMsg(msg)
+	}
+
 	if m.ActiveOverlay != overlayNone {
 		return m, nil
 	}
@@ -139,6 +143,10 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			return m.handleWheelScroll(1)
 		}
 		return m, nil
+	}
+
+	if m.Chat.TextArea.IsSelectionDragging() {
+		return m.handleChatInputMouseMsg(msg)
 	}
 
 	if _, ok := msg.(tea.MouseMotionMsg); ok && !m.Chat.Selection.Dragging {
@@ -156,15 +164,20 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 
 		if mouse.Y >= m.Chat.Viewport.Height {
+			m.Chat.Selection.Active = false
+			m.Chat.Selection.Dragging = false
+			if m.inputBoxRect().contains(mouse.X, mouse.Y) {
+				return m.handleChatInputMouseMsg(msg)
+			}
+			m.Chat.TextArea.ClearSelection()
 			var focusCmd tea.Cmd
 			if !m.Chat.TextArea.Focused() && m.shouldFocusTextArea() {
 				focusCmd = m.Chat.TextArea.Focus()
 			}
-			m.Chat.Selection.Active = false
-			m.Chat.Selection.Dragging = false
 			return m, focusCmd
 		}
 
+		m.Chat.TextArea.ClearSelection()
 		m.Chat.AutoScroll = false
 		flushCmd := (&m).flushDirtyViewportIfNearBottom(0)
 		absRow := m.Chat.Viewport.YOffset + mouse.Y
@@ -230,6 +243,91 @@ func (m Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+func (m Model) handleChatInputMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	content := m.inputContentRect()
+	var focusCmd tea.Cmd
+	if _, isClick := msg.(tea.MouseClickMsg); isClick && !m.Chat.TextArea.Focused() && m.shouldFocusTextArea() {
+		focusCmd = m.Chat.TextArea.Focus()
+	}
+	cmd := (&m).handleTextAreaMouseMsg(&m.Chat.TextArea, content, msg)
+	return m, tea.Batch(focusCmd, cmd)
+}
+
+func (m Model) handleBtwMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if wheelMsg, ok := msg.(tea.MouseWheelMsg); ok {
+		if wheelMsg.Button == tea.MouseWheelUp {
+			return m.handleWheelScroll(-1)
+		}
+		if wheelMsg.Button == tea.MouseWheelDown {
+			return m.handleWheelScroll(1)
+		}
+		return m, nil
+	}
+
+	m.Btw.layout(m.Width, m.Height)
+	box, content := m.btwInputBounds()
+	mouse := msg.Mouse()
+	if m.Btw.Input.IsSelectionDragging() {
+		cmd := (&m).handleTextAreaMouseMsg(&m.Btw.Input, content, msg)
+		return m, cmd
+	}
+	if clickMsg, ok := msg.(tea.MouseClickMsg); ok && clickMsg.Button == tea.MouseLeft && box.contains(mouse.X, mouse.Y) {
+		var focusCmd tea.Cmd
+		if !m.Btw.Input.Focused() {
+			focusCmd = m.Btw.Input.Focus()
+		}
+		cmd := (&m).handleTextAreaMouseMsg(&m.Btw.Input, content, msg)
+		return m, tea.Batch(focusCmd, cmd)
+	}
+	return m, nil
+}
+
+func (m *Model) handleTextAreaMouseMsg(ta *ChatTextArea, content screenRect, msg tea.MouseMsg) tea.Cmd {
+	mouse := msg.Mouse()
+	relX := mouse.X - content.x
+	relY := mouse.Y - content.y
+
+	switch msg.(type) {
+	case tea.MouseClickMsg:
+		if mouse.Button != tea.MouseLeft {
+			return nil
+		}
+		ta.StartMouseSelection(relX, relY)
+		return nil
+
+	case tea.MouseMotionMsg:
+		if !ta.IsSelectionDragging() {
+			return nil
+		}
+		if mouse.Y < content.y {
+			ta.ScrollUp(1)
+		} else if mouse.Y >= content.y+content.h {
+			ta.ScrollDown(1)
+		}
+		ta.UpdateMouseSelection(relX, relY)
+		return nil
+
+	case tea.MouseReleaseMsg:
+		if !ta.IsSelectionDragging() {
+			return nil
+		}
+		ta.EndMouseSelection(relX, relY)
+		if !ta.HasSelection() {
+			return nil
+		}
+		text := ta.SelectedText()
+		if strings.TrimSpace(text) == "" {
+			ta.ClearSelection()
+			return nil
+		}
+		updated, cmd := m.copyTextToClipboard(text)
+		*m = updated
+		return cmd
+	}
+
+	return nil
 }
 
 func (m Model) handleQuickViewMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
@@ -675,10 +773,11 @@ func (m Model) copySelectedText() (Model, tea.Cmd) {
 
 func (m Model) copyTextToClipboard(text string) (Model, tea.Cmd) {
 	m.StatusBarMessage = "Selected text copied to clipboard"
-	cfg := m.Session.GetConfig()
 	var copyCmdStr string
-	if cfg != nil {
-		copyCmdStr = cfg.Clipboard.CopyCmd
+	if m.Session != nil {
+		if cfg := m.Session.GetConfig(); cfg != nil {
+			copyCmdStr = cfg.Clipboard.CopyCmd
+		}
 	}
 
 	return m, tea.Batch(

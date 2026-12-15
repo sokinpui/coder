@@ -34,6 +34,18 @@ type textLine struct {
 	wrapDirty bool
 }
 
+type textAreaPoint struct {
+	Row int
+	Col int
+}
+
+type textAreaSelection struct {
+	Active   bool
+	Dragging bool
+	Start    textAreaPoint
+	End      textAreaPoint
+}
+
 type ChatTextArea struct {
 	id            int64
 	Placeholder   string
@@ -48,6 +60,24 @@ type ChatTextArea struct {
 	focused       bool
 	cursorVisible bool
 	blinkTag      int
+	selection     textAreaSelection
+}
+
+func (s textAreaSelection) IsEmpty() bool {
+	return s.Start == s.End
+}
+
+func (s textAreaSelection) Normalize() (textAreaPoint, textAreaPoint) {
+	if s.Start.Row < s.End.Row {
+		return s.Start, s.End
+	}
+	if s.Start.Row > s.End.Row {
+		return s.End, s.Start
+	}
+	if s.Start.Col <= s.End.Col {
+		return s.Start, s.End
+	}
+	return s.End, s.Start
 }
 
 func NewChatTextArea() ChatTextArea {
@@ -59,6 +89,209 @@ func NewChatTextArea() ChatTextArea {
 		height:        1,
 		cursorVisible: true,
 	}
+}
+
+func (t ChatTextArea) HasSelection() bool {
+	return t.selection.Active && !t.selection.IsEmpty()
+}
+
+func (t ChatTextArea) IsSelectionDragging() bool {
+	return t.selection.Dragging
+}
+
+func (t *ChatTextArea) ClearSelection() {
+	t.selection = textAreaSelection{}
+}
+
+func (t *ChatTextArea) CanScrollUp() bool {
+	return t.topLine > 0 || t.topSubRow > 0
+}
+
+func (t *ChatTextArea) CanScrollDown() bool {
+	if len(t.lines) == 0 {
+		return false
+	}
+	topLine := clamp(t.topLine, 0, len(t.lines)-1)
+	topRows := t.getWrapped(topLine)
+	topSub := clamp(t.topSubRow, 0, len(topRows)-1)
+	avail := len(topRows) - topSub
+	for r := topLine + 1; r < len(t.lines); r++ {
+		avail += len(t.getWrapped(r))
+		if avail > t.height {
+			return true
+		}
+	}
+	return avail > t.height
+}
+
+func (t *ChatTextArea) ScrollUp(n int) bool {
+	if n <= 0 || !t.CanScrollUp() {
+		return false
+	}
+	prevLine, prevSub := t.topLine, t.topSubRow
+	for range n {
+		if t.topSubRow > 0 {
+			t.topSubRow--
+			continue
+		}
+		if t.topLine == 0 {
+			break
+		}
+		t.topLine--
+		t.topSubRow = len(t.getWrapped(t.topLine)) - 1
+	}
+	return t.topLine != prevLine || t.topSubRow != prevSub
+}
+
+func (t *ChatTextArea) ScrollDown(n int) bool {
+	if n <= 0 || !t.CanScrollDown() {
+		return false
+	}
+	prevLine, prevSub := t.topLine, t.topSubRow
+	for range n {
+		if !t.CanScrollDown() {
+			break
+		}
+		rows := t.getWrapped(t.topLine)
+		if t.topSubRow+1 < len(rows) {
+			t.topSubRow++
+			continue
+		}
+		if t.topLine+1 < len(t.lines) {
+			t.topLine++
+			t.topSubRow = 0
+		}
+	}
+	t.clampScrollBottom()
+	return t.topLine != prevLine || t.topSubRow != prevSub
+}
+
+func (t *ChatTextArea) StartMouseSelection(relX, relY int) {
+	if t.Value() == "" {
+		t.ClearSelection()
+		return
+	}
+	selPt, cursorPt := t.pointAtVisualPos(relX, relY)
+	t.row = cursorPt.Row
+	t.col = cursorPt.Col
+	t.desiredCol = -1
+	t.cursorVisible = true
+	t.blinkTag++
+	t.selection = textAreaSelection{
+		Active:   true,
+		Dragging: true,
+		Start:    selPt,
+		End:      selPt,
+	}
+}
+
+func (t *ChatTextArea) UpdateMouseSelection(relX, relY int) bool {
+	if !t.selection.Dragging {
+		return false
+	}
+	selPt, _ := t.pointAtVisualPos(relX, relY)
+	if selPt == t.selection.End {
+		return false
+	}
+	t.selection.End = selPt
+	return true
+}
+
+func (t *ChatTextArea) EndMouseSelection(relX, relY int) {
+	if !t.selection.Dragging {
+		return
+	}
+	selPt, _ := t.pointAtVisualPos(relX, relY)
+	t.selection.End = selPt
+	t.selection.Dragging = false
+	if t.selection.IsEmpty() {
+		t.selection.Active = false
+	}
+}
+
+func (t ChatTextArea) SelectedText() string {
+	if !t.HasSelection() || len(t.lines) == 0 {
+		return ""
+	}
+	start, end := t.selection.Normalize()
+	start.Row = clamp(start.Row, 0, len(t.lines)-1)
+	end.Row = clamp(end.Row, 0, len(t.lines)-1)
+	start.Col = clamp(start.Col, 0, len(t.lines[start.Row].runes))
+	end.Col = clamp(end.Col, 0, len(t.lines[end.Row].runes))
+	if start == end {
+		return ""
+	}
+
+	if start.Row == end.Row {
+		return string(t.lines[start.Row].runes[start.Col:end.Col])
+	}
+
+	var sb strings.Builder
+	sb.WriteString(string(t.lines[start.Row].runes[start.Col:]))
+	for r := start.Row + 1; r < end.Row; r++ {
+		sb.WriteByte('\n')
+		sb.WriteString(string(t.lines[r].runes))
+	}
+	sb.WriteByte('\n')
+	sb.WriteString(string(t.lines[end.Row].runes[:end.Col]))
+	return sb.String()
+}
+
+func (t *ChatTextArea) pointAtVisualPos(relX, relY int) (textAreaPoint, textAreaPoint) {
+	if len(t.lines) == 0 {
+		return textAreaPoint{}, textAreaPoint{}
+	}
+	if relY < 0 && !t.CanScrollUp() {
+		return textAreaPoint{Row: 0, Col: 0}, textAreaPoint{Row: 0, Col: 0}
+	}
+	lastRow := len(t.lines) - 1
+	if relY >= t.height && !t.CanScrollDown() {
+		endPt := textAreaPoint{Row: lastRow, Col: len(t.lines[lastRow].runes)}
+		return endPt, endPt
+	}
+
+	targetRow := max(0, relY)
+	r := clamp(t.topLine, 0, lastRow)
+	rows := t.getWrapped(r)
+	sr := clamp(t.topSubRow, 0, len(rows)-1)
+
+	step := 0
+	for r < len(t.lines) {
+		rows = t.getWrapped(r)
+		for sr < len(rows) {
+			if step == targetRow {
+				wr := rows[sr]
+				isLastSubRow := sr == len(rows)-1
+				runes := t.lines[r].runes
+				col := wr.endCol
+				if relX <= 0 {
+					col = wr.startCol
+				} else {
+					w := 0
+					for c := wr.startCol; c < wr.endCol; c++ {
+						rw := runeDisplayWidth(runes[c])
+						if w+rw > relX {
+							col = c
+							break
+						}
+						w += rw
+					}
+				}
+				cursorCol := col
+				if !isLastSubRow && cursorCol == wr.endCol && wr.endCol > wr.startCol {
+					cursorCol = wr.endCol - 1
+				}
+				return textAreaPoint{Row: r, Col: col}, textAreaPoint{Row: r, Col: cursorCol}
+			}
+			step++
+			sr++
+		}
+		r++
+		sr = 0
+	}
+
+	endPt := textAreaPoint{Row: lastRow, Col: len(t.lines[lastRow].runes)}
+	return endPt, endPt
 }
 
 func (t *ChatTextArea) Focus() tea.Cmd {
@@ -165,6 +398,7 @@ func (t *ChatTextArea) Reset() {
 }
 
 func (t *ChatTextArea) SetValue(s string) {
+	t.ClearSelection()
 	if strings.ContainsRune(s, '\r') {
 		s = strings.ReplaceAll(s, "\r\n", "\n")
 		s = strings.ReplaceAll(s, "\r", "\n")
@@ -209,6 +443,7 @@ func (t *ChatTextArea) CursorEnd() {
 }
 
 func (t *ChatTextArea) MoveToBegin() {
+	t.ClearSelection()
 	t.row = 0
 	t.col = 0
 	t.desiredCol = -1
@@ -216,6 +451,7 @@ func (t *ChatTextArea) MoveToBegin() {
 }
 
 func (t *ChatTextArea) MoveToEnd() {
+	t.ClearSelection()
 	if len(t.lines) == 0 {
 		t.lines = []textLine{{wrapDirty: true}}
 	}
@@ -226,6 +462,7 @@ func (t *ChatTextArea) MoveToEnd() {
 }
 
 func (t *ChatTextArea) InsertString(s string) {
+	t.deleteSelection()
 	if s == "" {
 		return
 	}
@@ -306,6 +543,7 @@ func (t *ChatTextArea) InsertString(s string) {
 }
 
 func (t *ChatTextArea) InsertRune(r rune) {
+	t.deleteSelection()
 	if r == '\n' || r == '\r' {
 		t.splitLine()
 		return
@@ -466,7 +704,57 @@ func (t *ChatTextArea) handleKey(msg tea.KeyPressMsg) bool {
 	return true
 }
 
+func (t *ChatTextArea) deleteSelection() bool {
+	if !t.HasSelection() || len(t.lines) == 0 {
+		t.ClearSelection()
+		return false
+	}
+
+	start, end := t.selection.Normalize()
+	start.Row = clamp(start.Row, 0, len(t.lines)-1)
+	end.Row = clamp(end.Row, 0, len(t.lines)-1)
+	start.Col = clamp(start.Col, 0, len(t.lines[start.Row].runes))
+	end.Col = clamp(end.Col, 0, len(t.lines[end.Row].runes))
+
+	if start == end {
+		t.ClearSelection()
+		return false
+	}
+
+	if start.Row == end.Row {
+		runes := t.lines[start.Row].runes
+		next := make([]rune, 0, len(runes)-(end.Col-start.Col))
+		next = append(next, runes[:start.Col]...)
+		next = append(next, runes[end.Col:]...)
+		t.lines[start.Row].runes = next
+		t.lines[start.Row].wrapDirty = true
+	} else {
+		head := t.lines[start.Row].runes[:start.Col]
+		tail := t.lines[end.Row].runes[end.Col:]
+		merged := make([]rune, 0, len(head)+len(tail))
+		merged = append(merged, head...)
+		merged = append(merged, tail...)
+		t.lines[start.Row].runes = merged
+		t.lines[start.Row].wrapDirty = true
+
+		removed := end.Row - start.Row
+		copy(t.lines[start.Row+1:], t.lines[end.Row+1:])
+		for i := len(t.lines) - removed; i < len(t.lines); i++ {
+			t.lines[i] = textLine{}
+		}
+		t.lines = t.lines[:len(t.lines)-removed]
+	}
+
+	t.row = start.Row
+	t.col = start.Col
+	t.desiredCol = -1
+	t.ClearSelection()
+	t.ensureCursorVisible()
+	return true
+}
+
 func (t *ChatTextArea) splitLine() {
+	t.deleteSelection()
 	line := t.lines[t.row].runes
 	head := line[:t.col:t.col]
 	tail := append([]rune(nil), line[t.col:]...)
@@ -483,6 +771,9 @@ func (t *ChatTextArea) splitLine() {
 }
 
 func (t *ChatTextArea) backspace() {
+	if t.deleteSelection() {
+		return
+	}
 	if t.col > 0 {
 		line := t.lines[t.row].runes
 		copy(line[t.col-1:], line[t.col:])
@@ -511,6 +802,9 @@ func (t *ChatTextArea) backspace() {
 }
 
 func (t *ChatTextArea) deleteChar() {
+	if t.deleteSelection() {
+		return
+	}
 	line := t.lines[t.row].runes
 	if t.col < len(line) {
 		copy(line[t.col:], line[t.col+1:])
@@ -535,6 +829,7 @@ func (t *ChatTextArea) deleteChar() {
 }
 
 func (t *ChatTextArea) deleteToLineEnd() {
+	t.ClearSelection()
 	line := t.lines[t.row].runes
 	if t.col < len(line) {
 		t.lines[t.row].runes = line[:t.col:t.col]
@@ -549,6 +844,7 @@ func (t *ChatTextArea) deleteToLineEnd() {
 }
 
 func (t *ChatTextArea) deleteToLineStart() {
+	t.ClearSelection()
 	if t.col == 0 {
 		return
 	}
@@ -562,6 +858,14 @@ func (t *ChatTextArea) deleteToLineStart() {
 }
 
 func (t *ChatTextArea) moveLeft() {
+	if t.HasSelection() {
+		start, _ := t.selection.Normalize()
+		t.row, t.col = start.Row, start.Col
+		t.desiredCol = -1
+		t.ClearSelection()
+		t.ensureCursorVisible()
+		return
+	}
 	if t.col > 0 {
 		t.col--
 	} else if t.row > 0 {
@@ -573,6 +877,14 @@ func (t *ChatTextArea) moveLeft() {
 }
 
 func (t *ChatTextArea) moveRight() {
+	if t.HasSelection() {
+		_, end := t.selection.Normalize()
+		t.row, t.col = end.Row, end.Col
+		t.desiredCol = -1
+		t.ClearSelection()
+		t.ensureCursorVisible()
+		return
+	}
 	if t.col < len(t.lines[t.row].runes) {
 		t.col++
 	} else if t.row+1 < len(t.lines) {
@@ -584,6 +896,7 @@ func (t *ChatTextArea) moveRight() {
 }
 
 func (t *ChatTextArea) moveUp() {
+	t.ClearSelection()
 	subRow, visCol := t.cursorVisualPos()
 	if t.desiredCol < 0 {
 		t.desiredCol = visCol
@@ -611,6 +924,7 @@ func (t *ChatTextArea) moveUp() {
 }
 
 func (t *ChatTextArea) moveDown() {
+	t.ClearSelection()
 	subRow, visCol := t.cursorVisualPos()
 	if t.desiredCol < 0 {
 		t.desiredCol = visCol
@@ -638,6 +952,7 @@ func (t *ChatTextArea) moveDown() {
 }
 
 func (t *ChatTextArea) pageMove(down bool) {
+	t.ClearSelection()
 	steps := max(1, t.height)
 	for range steps {
 		if down {
@@ -649,6 +964,7 @@ func (t *ChatTextArea) pageMove(down bool) {
 }
 
 func (t *ChatTextArea) lineStart() {
+	t.ClearSelection()
 	subRow, _ := t.cursorVisualPos()
 	rows := t.getWrapped(t.row)
 	rowStart := rows[subRow].startCol
@@ -662,6 +978,7 @@ func (t *ChatTextArea) lineStart() {
 }
 
 func (t *ChatTextArea) lineEnd() {
+	t.ClearSelection()
 	subRow, _ := t.cursorVisualPos()
 	rows := t.getWrapped(t.row)
 	wr := rows[subRow]
@@ -679,6 +996,7 @@ func (t *ChatTextArea) lineEnd() {
 }
 
 func (t *ChatTextArea) wordLeft() {
+	t.ClearSelection()
 	if t.col == 0 {
 		if t.row > 0 {
 			t.row--
@@ -703,6 +1021,7 @@ func (t *ChatTextArea) wordLeft() {
 }
 
 func (t *ChatTextArea) wordRight() {
+	t.ClearSelection()
 	runes := t.lines[t.row].runes
 	if t.col >= len(runes) {
 		if t.row+1 < len(t.lines) {
@@ -727,6 +1046,9 @@ func (t *ChatTextArea) wordRight() {
 }
 
 func (t *ChatTextArea) deleteWordBackward() {
+	if t.deleteSelection() {
+		return
+	}
 	if t.col == 0 {
 		t.backspace()
 		return
@@ -750,6 +1072,9 @@ func (t *ChatTextArea) deleteWordBackward() {
 }
 
 func (t *ChatTextArea) deleteWordForward() {
+	if t.deleteSelection() {
+		return
+	}
 	runes := t.lines[t.row].runes
 	if t.col >= len(runes) {
 		t.deleteChar()
@@ -948,6 +1273,13 @@ func (t ChatTextArea) View() string {
 	viewCopy := t
 	cursorSubRow, _ := viewCopy.cursorVisualPos()
 
+	hasSel := viewCopy.HasSelection()
+	drawCursor := viewCopy.focused && viewCopy.cursorVisible && !hasSel
+	selBgSGR := ""
+	if hasSel {
+		selBgSGR = "\x1b[" + selectionBgParam() + "m"
+	}
+
 	var sb strings.Builder
 	sb.Grow(height * (width + 8))
 
@@ -957,12 +1289,13 @@ func (t ChatTextArea) View() string {
 
 	for r < len(viewCopy.lines) && renderedRows < height {
 		rows := viewCopy.getWrapped(r)
+		lineSelStart, lineSelEnd, hasLineSel := viewCopy.lineSelectionRange(r)
 		for sr < len(rows) && renderedRows < height {
 			if renderedRows > 0 {
 				sb.WriteByte('\n')
 			}
 			isCursorRow := r == viewCopy.row && sr == cursorSubRow
-			renderWrappedRow(&sb, viewCopy.lines[r].runes, rows[sr], width, isCursorRow, viewCopy.col, viewCopy.focused && viewCopy.cursorVisible)
+			renderWrappedRow(&sb, viewCopy.lines[r].runes, rows[sr], width, isCursorRow, viewCopy.col, drawCursor, lineSelStart, lineSelEnd, hasLineSel, selBgSGR)
 			renderedRows++
 			sr++
 		}
@@ -982,6 +1315,28 @@ func (t ChatTextArea) View() string {
 	}
 
 	return sb.String()
+}
+
+func (t ChatTextArea) lineSelectionRange(lineIdx int) (int, int, bool) {
+	if !t.HasSelection() || lineIdx < 0 || lineIdx >= len(t.lines) {
+		return 0, 0, false
+	}
+	start, end := t.selection.Normalize()
+	if lineIdx < start.Row || lineIdx > end.Row {
+		return 0, 0, false
+	}
+	sc := 0
+	if lineIdx == start.Row {
+		sc = start.Col
+	}
+	ec := len(t.lines[lineIdx].runes)
+	if lineIdx == end.Row {
+		ec = end.Col
+	}
+	if sc >= ec {
+		return 0, 0, false
+	}
+	return sc, ec, true
 }
 
 func (t ChatTextArea) renderPlaceholderView(width, height int) string {
@@ -1030,8 +1385,24 @@ func (t ChatTextArea) renderPlaceholderView(width, height int) string {
 	return sb.String()
 }
 
-func renderWrappedRow(sb *strings.Builder, runes []rune, wr wrapRow, width int, isCursorRow bool, cursorCol int, drawCursor bool) {
+func renderWrappedRow(sb *strings.Builder, runes []rune, wr wrapRow, width int, isCursorRow bool, cursorCol int, drawCursor bool, lineSelStart, lineSelEnd int, hasLineSel bool, selBgSGR string) {
 	seg := runes[wr.startCol:wr.endCol]
+	if hasLineSel {
+		selS := clamp(lineSelStart-wr.startCol, 0, len(seg))
+		selE := clamp(lineSelEnd-wr.startCol, 0, len(seg))
+		if selS < selE {
+			writeRunesExpanded(sb, seg[:selS])
+			sb.WriteString(selBgSGR)
+			writeRunesExpanded(sb, seg[selS:selE])
+			sb.WriteString("\x1b[49m")
+			writeRunesExpanded(sb, seg[selE:])
+			if pad := width - wr.width; pad > 0 {
+				sb.WriteString(strings.Repeat(" ", pad))
+			}
+			return
+		}
+	}
+
 	if !isCursorRow || !drawCursor {
 		writeRunesExpanded(sb, seg)
 		if pad := width - wr.width; pad > 0 {

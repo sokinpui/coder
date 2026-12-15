@@ -12,9 +12,10 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.Chat.CtrlCPressed = false
 	}
 
-	if m.ActiveOverlay == overlayNone && m.Chat.Selection.Active && keyStr == "esc" {
+	if m.ActiveOverlay == overlayNone && (m.Chat.Selection.Active || m.Chat.TextArea.HasSelection()) && keyStr == "esc" {
 		m.Chat.Selection.Active = false
 		m.Chat.Selection.Dragging = false
+		m.Chat.TextArea.ClearSelection()
 		return m, nil, true
 	}
 

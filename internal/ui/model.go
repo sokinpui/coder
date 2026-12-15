@@ -557,6 +557,39 @@ func (m Model) quickViewBounds() quickViewRect {
 	}
 }
 
+type screenRect struct {
+	x int
+	y int
+	w int
+	h int
+}
+
+func (r screenRect) contains(px, py int) bool {
+	return px >= r.x && px < r.x+r.w && py >= r.y && py < r.y+r.h
+}
+
+func (m Model) inputBoxRect() screenRect {
+	boxH := m.Chat.TextArea.Height() + TextAreaContainerStyle.GetVerticalFrameSize()
+	return screenRect{
+		x: 0,
+		y: m.Chat.Viewport.Height,
+		w: m.Width,
+		h: boxH,
+	}
+}
+
+func (m Model) inputContentRect() screenRect {
+	box := m.inputBoxRect()
+	leftInset := TextAreaContainerStyle.GetBorderLeftSize() + TextAreaContainerStyle.GetPaddingLeft()
+	topInset := TextAreaContainerStyle.GetBorderTopSize() + TextAreaContainerStyle.GetPaddingTop()
+	return screenRect{
+		x: box.x + leftInset,
+		y: box.y + topInset,
+		w: max(1, m.Chat.TextArea.Width()),
+		h: max(1, m.Chat.TextArea.Height()),
+	}
+}
+
 func (m Model) isSelectionDragging() bool {
 	if m.ActiveOverlay == overlayQuickView && m.QuickView != nil {
 		return m.QuickView.Selection.Dragging
@@ -564,8 +597,11 @@ func (m Model) isSelectionDragging() bool {
 	if m.ActiveOverlay == overlayContextPreview {
 		return m.ContextPreview.Selection.Dragging
 	}
+	if m.ActiveOverlay == overlayBtw && m.Btw.Active {
+		return m.Btw.Input.IsSelectionDragging()
+	}
 	if m.ActiveOverlay == overlayNone {
-		return m.Chat.Selection.Dragging
+		return m.Chat.Selection.Dragging || m.Chat.TextArea.IsSelectionDragging()
 	}
 	return false
 }
@@ -581,6 +617,18 @@ func (m Model) isSelectionAtScrollEdge(mouseY int) (bool, bool) {
 		rect := m.ContextPreview.bounds(m.Width, m.Height)
 		atTop := mouseY <= rect.vpY && m.ContextPreview.Viewport.YOffset > 0
 		atBottom := mouseY >= rect.vpY+rect.vpH-1 && !m.ContextPreview.Viewport.AtBottom()
+		return atTop, atBottom
+	}
+	if m.ActiveOverlay == overlayBtw && m.Btw.Active && m.Btw.Input.IsSelectionDragging() {
+		_, content := m.btwInputBounds()
+		atTop := mouseY < content.y && m.Btw.Input.CanScrollUp()
+		atBottom := mouseY >= content.y+content.h && m.Btw.Input.CanScrollDown()
+		return atTop, atBottom
+	}
+	if m.ActiveOverlay == overlayNone && m.Chat.TextArea.IsSelectionDragging() {
+		content := m.inputContentRect()
+		atTop := mouseY < content.y && m.Chat.TextArea.CanScrollUp()
+		atBottom := mouseY >= content.y+content.h && m.Chat.TextArea.CanScrollDown()
 		return atTop, atBottom
 	}
 	vpHeight := m.Chat.Viewport.Height

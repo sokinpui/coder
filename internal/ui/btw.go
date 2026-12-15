@@ -178,6 +178,41 @@ func renderBtwModal(main *Model, bg string) string {
 	return OverlayCenter(modal, bg)
 }
 
+func (m Model) btwInputBounds() (screenRect, screenRect) {
+	modalW := m.Btw.Width
+	if modalW <= 0 {
+		return screenRect{}, screenRect{}
+	}
+	headerH := lipgloss.Height(PaletteHeaderStyle.Render("Side Question (/btw) [Esc: close | Enter/Ctrl+J: ask | Ctrl+U/D: scroll]"))
+	vpH := m.Btw.Viewport.Height()
+	inputH := m.Btw.Input.Height()
+	inputBoxH := inputH + TextAreaContainerStyle.GetVerticalFrameSize()
+	statusH := 1
+	modalH := PaletteContainerStyle.GetVerticalFrameSize() + headerH + vpH + inputBoxH + statusH
+
+	modalX := clamp((m.Width-modalW)/2, 0, max(0, m.Width-modalW))
+	modalY := clamp((m.Height-modalH)/2, 0, max(0, m.Height-modalH))
+
+	modalLeftInset := PaletteContainerStyle.GetBorderLeftSize() + PaletteContainerStyle.GetPaddingLeft()
+	modalTopInset := PaletteContainerStyle.GetBorderTopSize() + PaletteContainerStyle.GetPaddingTop()
+	taLeftInset := TextAreaContainerStyle.GetBorderLeftSize() + TextAreaContainerStyle.GetPaddingLeft()
+	taTopInset := TextAreaContainerStyle.GetBorderTopSize() + TextAreaContainerStyle.GetPaddingTop()
+
+	box := screenRect{
+		x: modalX + modalLeftInset,
+		y: modalY + modalTopInset + headerH + vpH,
+		w: max(1, modalW-PaletteContainerStyle.GetHorizontalFrameSize()),
+		h: inputBoxH,
+	}
+	content := screenRect{
+		x: box.x + taLeftInset,
+		y: box.y + taTopInset,
+		w: max(1, m.Btw.Input.Width()),
+		h: max(1, inputH),
+	}
+	return box, content
+}
+
 func (m Model) openBtwOverlay(initialQuestion string) (Model, tea.Cmd, bool) {
 	if m.ActiveOverlay == overlayBtw || m.hasOverlayInStack(overlayBtw) {
 		if m.ActiveOverlay != overlayBtw {
@@ -284,6 +319,10 @@ func (m Model) handleKeyPressBtw(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool)
 
 	switch keyStr {
 	case "esc":
+		if m.Btw.Input.HasSelection() {
+			m.Btw.Input.ClearSelection()
+			return m, nil, true
+		}
 		newModel, cmd := m.closeBtwOverlay()
 		return newModel, cmd, true
 

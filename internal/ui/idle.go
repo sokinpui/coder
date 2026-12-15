@@ -196,6 +196,7 @@ func completeCommandInput(input string, available []string) string {
 
 func (m Model) submitPrompt(prompt string) (tea.Model, tea.Cmd) {
 	m.Chat.ShowPalette = false
+	m.Chat.TextArea.ClearSelection()
 
 	var cmds []tea.Cmd
 	if !m.Session.IsTitleGenerated() {

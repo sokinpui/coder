@@ -24,6 +24,7 @@ func (m *Model) pushOverlay(mode overlayMode) {
 	m.Chat.ShowPalette = false
 	m.Chat.Selection.Active = false
 	m.Chat.Selection.Dragging = false
+	m.Chat.TextArea.ClearSelection()
 	m.Chat.TextArea.Blur()
 
 	if m.ActiveOverlay != overlayNone {
@@ -46,6 +47,7 @@ func (m *Model) pushOverlay(mode overlayMode) {
 		case overlayConfirm:
 			frame.confirm = m.ConfirmRequest
 		case overlayBtw:
+			m.Btw.Input.ClearSelection()
 			m.Btw.Input.Blur()
 		}
 		startIdx := 0
