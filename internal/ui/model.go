@@ -125,7 +125,7 @@ func (m *Model) ClearCache() {
 		m.QuickView.needsRender = true
 		m.QuickView.Selection = TextSelection{}
 	}
-	m.ContextPreview.needsRender = true
+	m.ContextPreview.markDirty()
 	m.ContextPreview.Selection = TextSelection{}
 	for _, frame := range m.OverlayStack {
 		if frame.quickView != nil {
@@ -133,7 +133,7 @@ func (m *Model) ClearCache() {
 			frame.quickView.Selection = TextSelection{}
 		}
 		if frame.contextPreview != nil {
-			frame.contextPreview.needsRender = true
+			frame.contextPreview.markDirty()
 			frame.contextPreview.Selection = TextSelection{}
 		}
 	}

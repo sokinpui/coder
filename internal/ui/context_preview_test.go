@@ -178,9 +178,9 @@ func TestContextPreviewScrollAndAgentBypass(t *testing.T) {
 	if coderModel.ContextPreview.Viewport.YOffset != 0 {
 		t.Fatalf("expected initial scroll offset 0, got %d", coderModel.ContextPreview.Viewport.YOffset)
 	}
-	coderModel = updateModel(t, coderModel, tea.KeyPressMsg{Code: 'j', Text: "j"})
-	if coderModel.ContextPreview.Viewport.YOffset != 1 {
-		t.Fatalf("expected scroll offset 1 after j, got %d", coderModel.ContextPreview.Viewport.YOffset)
+	coderModel = updateModel(t, coderModel, tea.KeyPressMsg{Code: 'd', Text: "d"})
+	if coderModel.ContextPreview.Viewport.YOffset == 0 {
+		t.Fatalf("expected viewport to scroll down after d, got %d", coderModel.ContextPreview.Viewport.YOffset)
 	}
 	coderModel = updateModel(t, coderModel, tea.KeyPressMsg{Code: 'G', Text: "G"})
 	if !coderModel.ContextPreview.Viewport.AtBottom() {
@@ -192,5 +192,90 @@ func TestContextPreviewScrollAndAgentBypass(t *testing.T) {
 	agentModel = sendSpecialKey(t, agentModel, tea.KeyEnter)
 	if agentModel.ActiveOverlay == overlayContextPreview {
 		t.Fatalf("expected agent mode /file to bypass context preview")
+	}
+}
+
+func TestContextPreviewUnselectItemsBeforeAddAndExclude(t *testing.T) {
+	setupPreviewWorkspace(t)
+
+	caps := engine.CapContextFiles | engine.CapBranch | engine.CapModelSwitch | engine.CapITF
+	m, sess := newTestOverlayModel(t, engine.ModeCoder, caps)
+	sess.SetContextFiles([]string{"main.go"})
+
+	m = typeText(t, m, "/file pkg/")
+	m = sendSpecialKey(t, m, tea.KeyEnter)
+	if m.ActiveOverlay != overlayContextPreview {
+		t.Fatalf("expected overlayContextPreview, got %v", m.ActiveOverlay)
+	}
+	if len(m.ContextPreview.Items) != 2 {
+		t.Fatalf("expected 2 preview items, got %d", len(m.ContextPreview.Items))
+	}
+
+	// Move down to pkg/b.go and unselect it with Space
+	m = updateModel(t, m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	if m.ContextPreview.Cursor != 1 {
+		t.Fatalf("expected cursor at 1, got %d", m.ContextPreview.Cursor)
+	}
+	m = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	if m.ContextPreview.Items[1].selected {
+		t.Fatalf("expected pkg/b.go to be unselected")
+	}
+	header := m.ContextPreview.renderHeader(80)
+	if !strings.Contains(header, "+1 file") || !strings.Contains(header, "Context: 1 -> 2") {
+		t.Fatalf("expected header to reflect 1 selected file, got %q", header)
+	}
+
+	// Confirm add: only pkg/a.go should be added
+	m = sendSpecialKey(t, m, tea.KeyEnter)
+	if m.ActiveOverlay != overlayNone {
+		t.Fatalf("expected overlay closed after confirm, got %v", m.ActiveOverlay)
+	}
+	if !slices.Equal(sess.GetContextFiles(), []string{"main.go", "pkg/a.go"}) {
+		t.Fatalf("expected only pkg/a.go added, got %v", sess.GetContextFiles())
+	}
+
+	// Add pkg/b.go too, then test /exclude unselection using Tab and 'a'
+	sess.SetContextFiles([]string{"main.go", "pkg/a.go", "pkg/b.go"})
+	m = typeText(t, m, "/exclude pkg/")
+	m = sendSpecialKey(t, m, tea.KeyEnter)
+	if m.ActiveOverlay != overlayContextPreview {
+		t.Fatalf("expected overlayContextPreview for exclude, got %v", m.ActiveOverlay)
+	}
+
+	// Toggle all off, verify Enter does nothing and keeps context intact
+	m = updateModel(t, m, tea.KeyPressMsg{Code: 'a', Text: "a"})
+	m = sendSpecialKey(t, m, tea.KeyEnter)
+	if m.ActiveOverlay != overlayNone {
+		t.Fatalf("expected overlay closed when confirming 0 selected items, got %v", m.ActiveOverlay)
+	}
+	if !slices.Equal(sess.GetContextFiles(), []string{"main.go", "pkg/a.go", "pkg/b.go"}) {
+		t.Fatalf("expected context unchanged when 0 items selected, got %v", sess.GetContextFiles())
+	}
+	if m.Chat.TextArea.Value() != "/exclude pkg/" {
+		t.Fatalf("expected command preserved when 0 items selected, got %q", m.Chat.TextArea.Value())
+	}
+
+	// Reopen, toggle pkg/a.go off with Tab (advancing to pkg/b.go), then confirm -> only pkg/b.go excluded
+	m = sendSpecialKey(t, m, tea.KeyEnter)
+	m = sendSpecialKey(t, m, tea.KeyTab)
+	if m.ContextPreview.Items[0].selected {
+		t.Fatalf("expected pkg/a.go unselected after Tab")
+	}
+	if m.ContextPreview.Cursor != 1 || !m.ContextPreview.Items[1].selected {
+		t.Fatalf("expected cursor moved to selected pkg/b.go")
+	}
+	m = sendSpecialKey(t, m, tea.KeyEnter)
+	if !slices.Equal(sess.GetContextFiles(), []string{"main.go", "pkg/a.go"}) {
+		t.Fatalf("expected only pkg/b.go excluded, got %v", sess.GetContextFiles())
+	}
+
+	// Verify clicking an item row toggles its selection
+	m = typeText(t, m, "/file pkg/b.go")
+	m = sendSpecialKey(t, m, tea.KeyEnter)
+	rect := m.ContextPreview.bounds(m.Width, m.Height)
+	m = updateModel(t, m, tea.MouseClickMsg{X: rect.vpX + 2, Y: rect.vpY, Button: tea.MouseLeft})
+	m = updateModel(t, m, tea.MouseReleaseMsg{X: rect.vpX + 2, Y: rect.vpY, Button: tea.MouseLeft})
+	if m.ContextPreview.Items[0].selected {
+		t.Fatalf("expected clicking item row to toggle selection off")
 	}
 }
