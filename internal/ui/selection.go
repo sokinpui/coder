@@ -385,10 +385,158 @@ func highlightLineRange(line string, sc, ec, lineWidth int) string {
 		return line
 	}
 
-	styledMid := strings.ReplaceAll(mid, "\x1b[0m", "\x1b[0m\x1b[7m")
-	styledMid = strings.ReplaceAll(styledMid, "\x1b[m", "\x1b[m\x1b[7m")
+	return left + applySelectionBackground(mid, selectionBgParam()) + right
+}
 
-	return left + "\x1b[7m" + styledMid + "\x1b[27m" + right
+func selectionBgParam() string {
+	if param := hexToSGRParam(ActiveTheme().SelectionBg, true); param != "" {
+		return param
+	}
+	return "48;5;240"
+}
+
+func applySelectionBackground(s, selBgParam string) string {
+	if s == "" || selBgParam == "" {
+		return s
+	}
+
+	selBgSGR := "\x1b[" + selBgParam + "m"
+	var sb strings.Builder
+	sb.Grow(len(s) + len(selBgSGR)*2 + 8)
+	sb.WriteString(selBgSGR)
+
+	i := 0
+	n := len(s)
+	for i < n {
+		if s[i] != '\x1b' {
+			nextEsc := strings.IndexByte(s[i:], '\x1b')
+			if nextEsc == -1 {
+				sb.WriteString(s[i:])
+				break
+			}
+			sb.WriteString(s[i : i+nextEsc])
+			i += nextEsc
+			continue
+		}
+
+		if i+1 >= n {
+			sb.WriteByte(s[i])
+			break
+		}
+
+		switch s[i+1] {
+		case '[':
+			end := i + 2
+			for end < n && !(s[end] >= 0x40 && s[end] <= 0x7E) {
+				end++
+			}
+			if end >= n {
+				sb.WriteString(s[i:])
+				i = n
+				continue
+			}
+			if s[end] != 'm' {
+				sb.WriteString(s[i : end+1])
+				i = end + 1
+				continue
+			}
+			rewriteSelectionSGR(&sb, s[i+2:end], selBgParam, selBgSGR)
+			i = end + 1
+
+		case ']':
+			end := i + 2
+			for end < n {
+				if s[end] == 0x07 {
+					end++
+					break
+				}
+				if s[end] == '\x1b' && end+1 < n && s[end+1] == '\\' {
+					end += 2
+					break
+				}
+				end++
+			}
+			sb.WriteString(s[i:end])
+			i = end
+
+		case '_', 'P', 'X', '^':
+			end := i + 2
+			for end < n {
+				if s[end] == '\x1b' && end+1 < n && s[end+1] == '\\' {
+					end += 2
+					break
+				}
+				end++
+			}
+			sb.WriteString(s[i:end])
+			i = end
+
+		default:
+			sb.WriteString(s[i : i+2])
+			i += 2
+		}
+	}
+
+	sb.WriteString("\x1b[49m")
+	return sb.String()
+}
+
+func rewriteSelectionSGR(sb *strings.Builder, params, selBgParam, selBgSGR string) {
+	if params == "" || params == "0" {
+		sb.WriteString("\x1b[0m")
+		sb.WriteString(selBgSGR)
+		return
+	}
+	if params == "49" {
+		sb.WriteString(selBgSGR)
+		return
+	}
+
+	parts := strings.Split(params, ";")
+	out := make([]string, 0, len(parts)+2)
+
+	for k := 0; k < len(parts); k++ {
+		p := parts[k]
+		switch p {
+		case "38", "58":
+			out = append(out, p)
+			if k+1 < len(parts) && parts[k+1] == "5" && k+2 < len(parts) {
+				out = append(out, parts[k+1], parts[k+2])
+				k += 2
+			} else if k+1 < len(parts) && parts[k+1] == "2" && k+4 < len(parts) {
+				out = append(out, parts[k+1], parts[k+2], parts[k+3], parts[k+4])
+				k += 4
+			}
+		case "48":
+			if k+1 < len(parts) && parts[k+1] == "5" && k+2 < len(parts) {
+				k += 2
+			} else if k+1 < len(parts) && parts[k+1] == "2" && k+4 < len(parts) {
+				k += 4
+			}
+			out = append(out, selBgParam)
+		case "", "0":
+			out = append(out, p, selBgParam)
+		case "49":
+			out = append(out, selBgParam)
+		default:
+			if isBasicBgSGR(p) {
+				out = append(out, selBgParam)
+				continue
+			}
+			out = append(out, p)
+		}
+	}
+
+	sb.WriteString("\x1b[")
+	sb.WriteString(strings.Join(out, ";"))
+	sb.WriteByte('m')
+}
+
+func isBasicBgSGR(p string) bool {
+	if len(p) == 2 && p[0] == '4' && p[1] >= '0' && p[1] <= '7' {
+		return true
+	}
+	return len(p) == 3 && strings.HasPrefix(p, "10") && p[2] >= '0' && p[2] <= '7'
 }
 
 func extractSelectedTextFromLines(

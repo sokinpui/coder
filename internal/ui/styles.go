@@ -17,6 +17,7 @@ type Theme struct {
 	CommandBg          string
 	ErrorBg            string
 	SelectedBg         string
+	SelectionBg        string
 	DiffAddFg          string
 	DiffAddBg          string
 	DiffDelFg          string
@@ -63,6 +64,7 @@ type Theme struct {
 var DarkTheme = Theme{
 	Name:               config.ThemeDark,
 	IsDark:             true,
+	SelectionBg:        "#585858",
 	DiffAddFg:          "78",
 	DiffAddBg:          "#1E3A2F",
 	DiffDelFg:          "196",
@@ -109,6 +111,7 @@ var DarkTheme = Theme{
 var DarkClassicTheme = Theme{
 	Name:               config.ThemeDarkClassic,
 	IsDark:             true,
+	SelectionBg:        "#585858",
 	DiffAddFg:          "78",
 	DiffDelFg:          "196",
 	InitText:           "244",
@@ -155,10 +158,10 @@ var LightTheme = Theme{
 	IsDark:             false,
 	Background:         "#EBE8E0",
 	Foreground:         "#33322E",
-	UserBg:             "#E1DDD3",
 	CommandBg:          "#E6E2D9",
 	ErrorBg:            "#F0DFDD",
 	SelectedBg:         "#DAD5CA",
+	SelectionBg:        "#C9C4B8",
 	DiffAddFg:          "#1E5B3A",
 	DiffAddBg:          "#D3E6D8",
 	DiffDelFg:          "#962A2A",
@@ -211,6 +214,7 @@ var AlabasterTheme = Theme{
 	CommandBg:          "#F0F0F0",
 	ErrorBg:            "#FBE9E7",
 	SelectedBg:         "#BFDBFE",
+	SelectionBg:        "#D4D4D4",
 	DiffAddFg:          "#448C27",
 	DiffAddBg:          "#E9F5E6",
 	DiffDelFg:          "#AA3731",
