@@ -7,9 +7,9 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sokinpui/coder/internal/config"
 	"github.com/sokinpui/coder/internal/engine"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/sokinpui/coder/internal/engine/commands"
 	"github.com/sokinpui/coder/internal/engine/history"
 	"github.com/sokinpui/coder/internal/types"
@@ -797,12 +797,12 @@ func TestAtomicMessagesRendersUncachedMarkdownAndKeepsOverlayCentered(t *testing
 		t.Fatalf("expected atomic overlay, got mode=%v tag=%q", m.ActiveOverlay, m.Selector.Tag)
 	}
 
-	var renderCmd tea.Cmd
+	var renderCmds []tea.Cmd
 	for range 30 {
 		next, cmd := m.Update(tea.KeyPressMsg{Code: 'k', Text: "k"})
 		m = next.(Model)
 		if cmd != nil {
-			renderCmd = cmd
+			renderCmds = append(renderCmds, cmd)
 		}
 	}
 
@@ -814,31 +814,27 @@ func TestAtomicMessagesRendersUncachedMarkdownAndKeepsOverlayCentered(t *testing
 		}
 	}
 
-	if renderCmd == nil {
+	if len(renderCmds) == 0 {
 		t.Fatalf("expected scrolling up in atomic messages to schedule uncached markdown rendering")
 	}
 
-	renderedMsg := renderCmd()
-	batchMsg, ok := renderedMsg.(markdownBatchRenderedMsg)
-	if !ok {
-		if batch, isBatch := renderedMsg.(tea.BatchMsg); isBatch {
-			for _, sub := range batch {
-				if sub == nil {
-					continue
-				}
-				if candidate, ok2 := sub().(markdownBatchRenderedMsg); ok2 {
-					batchMsg = candidate
-					ok = true
-					break
-				}
+	var renderedCount int
+	for len(renderCmds) > 0 {
+		cmd := renderCmds[0]
+		renderCmds = renderCmds[1:]
+		for _, batchMsg := range collectMarkdownBatches(cmd) {
+			renderedCount += len(batchMsg.results)
+			next, followUp := m.Update(batchMsg)
+			m = next.(Model)
+			if followUp != nil {
+				renderCmds = append(renderCmds, followUp)
 			}
 		}
 	}
-	if !ok || len(batchMsg.results) == 0 {
-		t.Fatalf("expected markdownBatchRenderedMsg with results, got %T", renderedMsg)
+	if renderedCount == 0 {
+		t.Fatalf("expected markdownBatchRenderedMsg with results")
 	}
 
-	m = updateModel(t, m, batchMsg)
 	primary := m.Selector.GetPrimaryItem()
 	if primary == nil {
 		t.Fatalf("expected primary item in atomic selector")
@@ -846,5 +842,24 @@ func TestAtomicMessagesRendersUncachedMarkdownAndKeepsOverlayCentered(t *testing
 	idx := primary.Data.(int)
 	if _, cached := m.Chat.RenderCache[idx]; !cached {
 		t.Fatalf("expected message %d to be markdown-rendered in RenderCache", idx)
+	}
+}
+
+func collectMarkdownBatches(cmd tea.Cmd) []markdownBatchRenderedMsg {
+	if cmd == nil {
+		return nil
+	}
+	msg := cmd()
+	switch v := msg.(type) {
+	case markdownBatchRenderedMsg:
+		return []markdownBatchRenderedMsg{v}
+	case tea.BatchMsg:
+		var out []markdownBatchRenderedMsg
+		for _, sub := range v {
+			out = append(out, collectMarkdownBatches(sub)...)
+		}
+		return out
+	default:
+		return nil
 	}
 }
