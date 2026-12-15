@@ -264,6 +264,7 @@ func (m Model) openThemeSelector() (Model, tea.Cmd) {
 		{id: config.ThemeDark, desc: "Dark color palette"},
 		{id: config.ThemeDarkClassic, desc: "Original dark color palette"},
 		{id: config.ThemeLight, desc: "Light color palette"},
+		{id: config.ThemeAlabaster, desc: "Alabaster minimalist light palette"},
 	}
 
 	var items []SelectorItem

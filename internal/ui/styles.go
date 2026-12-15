@@ -202,6 +202,58 @@ var LightTheme = Theme{
 	SpinnerDot3:        "#33322E",
 }
 
+var AlabasterTheme = Theme{
+	Name:               config.ThemeAlabaster,
+	IsDark:             false,
+	Background:         "#FFFFFF",
+	Foreground:         "#000000",
+	UserBg:             "#F3F3F3",
+	CommandBg:          "#F0F0F0",
+	ErrorBg:            "#FBE9E7",
+	SelectedBg:         "#BFDBFE",
+	DiffAddFg:          "#448C27",
+	DiffAddBg:          "#E9F5E6",
+	DiffDelFg:          "#AA3731",
+	DiffDelBg:          "#FBE9E7",
+	InitText:           "#555555",
+	DirectoryText:      "#325CC0",
+	UserBorder:         "#C4C4C4",
+	ImageText:          "#666666",
+	ImageBorder:        "#C4C4C4",
+	CommandBorder:      "#7A3E9D",
+	CommandError:       "#AA3731",
+	CompactedHeader:    "#CB9000",
+	ToolCall:           "#325CC0",
+	ToolArg:            "#000000",
+	ToolSuccess:        "#448C27",
+	ToolError:          "#AA3731",
+	ToolMuted:          "#666666",
+	ToolResult:         "#333333",
+	Status:             "#AA3731",
+	ModelInfo:          "#325CC0",
+	TokenCount:         "#448C27",
+	StatusBarMsg:       "#007ACC",
+	StatusBarTitle:     "#000000",
+	AskingStatus:       "#CB9000",
+	ThinkingStatus:     "#7A3E9D",
+	GeneratingStatus:   "#007ACC",
+	ThinkingText:       "#666666",
+	ContainerBorder:    "#BFBFBF",
+	PaletteHeader:      "#444444",
+	PaletteItem:        "#000000",
+	PaletteSelected:    "#000000",
+	PaletteGroupMember: "#0083B2",
+	PaletteDescription: "#666666",
+	Tab:                "#777777",
+	ActiveTab:          "#007ACC",
+	SearchPlaceholder:  "#777777",
+	PreviewTitle:       "#000000",
+	PreviewDescription: "#444444",
+	SpinnerDot1:        "#AAAAAA",
+	SpinnerDot2:        "#777777",
+	SpinnerDot3:        "#000000",
+}
+
 var darkTheme atomic.Bool
 var activeTheme atomic.Value
 
@@ -218,6 +270,8 @@ func ResolveTheme(mode string, terminalIsDark bool) Theme {
 		return DarkClassicTheme
 	case config.ThemeLight:
 		return LightTheme
+	case config.ThemeAlabaster:
+		return AlabasterTheme
 	default:
 		if terminalIsDark {
 			return DarkTheme

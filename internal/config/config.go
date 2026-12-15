@@ -18,6 +18,7 @@ const (
 	ThemeDark        = "dark"
 	ThemeDarkClassic = "dark-classic"
 	ThemeLight       = "light"
+	ThemeAlabaster   = "alabaster"
 	DefaultFPS       = 60
 	MaxFPS           = 120
 )
@@ -230,6 +231,8 @@ func NormalizeTheme(theme string) string {
 		return ThemeDarkClassic
 	case ThemeLight:
 		return ThemeLight
+	case ThemeAlabaster:
+		return ThemeAlabaster
 	default:
 		return ThemeAuto
 	}

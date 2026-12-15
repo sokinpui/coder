@@ -23,10 +23,14 @@ var myDarkClassicTheme []byte
 //go:embed my-light.json
 var myLightTheme []byte
 
+//go:embed my-alabaster.json
+var myAlabasterTheme []byte
+
 const (
 	ThemeDark        = "dark"
 	ThemeDarkClassic = "dark-classic"
 	ThemeLight       = "light"
+	ThemeAlabaster   = "alabaster"
 )
 
 type poolKey struct {
@@ -110,6 +114,41 @@ func registerChromaThemes() {
 		chroma.GenericSubheading:   "#2C4B78 bold bg:#D3DCE8",
 		chroma.Background:          "#33322E bg:#E2DED3",
 	}))
+	styles.Register(chroma.MustNewStyle("coder-alabaster", chroma.StyleEntries{
+		chroma.Text:                "#000000",
+		chroma.Error:               "#AA3731 bg:#FBE9E7",
+		chroma.Comment:             "#AA3731",
+		chroma.CommentPreproc:      "#AA3731",
+		chroma.Keyword:             "#000000",
+		chroma.KeywordConstant:     "#7A3E9D",
+		chroma.KeywordReserved:     "#000000",
+		chroma.KeywordNamespace:    "#000000",
+		chroma.KeywordType:         "#000000",
+		chroma.Operator:            "#000000",
+		chroma.Punctuation:         "#777777",
+		chroma.Name:                "#000000",
+		chroma.NameBuiltin:         "#000000",
+		chroma.NameTag:             "#325CC0",
+		chroma.NameAttribute:       "#000000",
+		chroma.NameClass:           "#325CC0",
+		chroma.NameConstant:        "#7A3E9D",
+		chroma.NameDecorator:       "#7A3E9D",
+		chroma.NameFunction:        "#325CC0",
+		chroma.NameNamespace:       "#325CC0",
+		chroma.NameOther:           "#000000",
+		chroma.LiteralNumber:       "#7A3E9D",
+		chroma.LiteralString:       "#448C27",
+		chroma.LiteralStringEscape: "#777777",
+		chroma.LiteralStringRegex:  "#448C27",
+		chroma.LiteralStringSymbol: "#7A3E9D",
+		chroma.GenericHeading:      "#325CC0 bold bg:#E5E5E5",
+		chroma.GenericDeleted:      "#AA3731 bg:#FBE9E7",
+		chroma.GenericEmph:         "italic",
+		chroma.GenericInserted:     "#448C27 bg:#E9F5E6",
+		chroma.GenericStrong:       "bold",
+		chroma.GenericSubheading:   "#325CC0 bold bg:#EAEAEA",
+		chroma.Background:          "#000000 bg:#F0F0F0",
+	}))
 }
 
 func normalizeTheme(theme string) string {
@@ -118,6 +157,8 @@ func normalizeTheme(theme string) string {
 		return ThemeDarkClassic
 	case ThemeLight:
 		return ThemeLight
+	case ThemeAlabaster:
+		return ThemeAlabaster
 	default:
 		return ThemeDark
 	}
@@ -137,7 +178,8 @@ func SetTheme(theme string) bool {
 }
 
 func IsDarkBackground() bool {
-	return ActiveTheme() != ThemeLight
+	t := ActiveTheme()
+	return t != ThemeLight && t != ThemeAlabaster
 }
 
 func SetDarkBackground(isDark bool) bool {
@@ -178,6 +220,12 @@ func getRendererPool(width int) *sync.Pool {
 	case ThemeLight:
 		opts = []glamour.TermRendererOption{
 			glamour.WithStylesFromJSONBytes(myLightTheme),
+			glamour.WithChromaFormatter("terminal16m"),
+			glamour.WithWordWrap(max(20, width-2)),
+		}
+	case ThemeAlabaster:
+		opts = []glamour.TermRendererOption{
+			glamour.WithStylesFromJSONBytes(myAlabasterTheme),
 			glamour.WithChromaFormatter("terminal16m"),
 			glamour.WithWordWrap(max(20, width-2)),
 		}

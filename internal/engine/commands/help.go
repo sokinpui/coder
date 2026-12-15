@@ -56,7 +56,7 @@ var commandGroup = helpGroup{
 	{key: "shell", desc: "Run interactive terminal command or open subshell (alias: !).", cap: engine.CapShell},
 	{key: "skills", desc: "View and preview available skills."},
 	{key: "template", desc: "Apply a prompt template (e.g., /template [name])."},
-	{key: "theme", desc: "Switch color theme (auto, dark, dark-classic, light)."},
+	{key: "theme", desc: "Switch color theme (auto, dark, dark-classic, light, alabaster)."},
 	{key: "undo", desc: "Undo the last file changes applied by itf.", cap: engine.CapITF},
 }
 

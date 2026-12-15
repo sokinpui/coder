@@ -463,9 +463,9 @@ func (m Model) toggleKittyImage(args string) Model {
 func (m Model) setTheme(mode string) (Model, tea.Cmd) {
 	trimmed := strings.ToLower(strings.TrimSpace(mode))
 	switch trimmed {
-	case config.ThemeAuto, config.ThemeDark, config.ThemeDarkClassic, config.ThemeLight:
+	case config.ThemeAuto, config.ThemeDark, config.ThemeDarkClassic, config.ThemeLight, config.ThemeAlabaster:
 	default:
-		m.StatusBarMessage = fmt.Sprintf("Unknown theme '%s'. Valid themes: auto, dark, dark-classic, light", strings.TrimSpace(mode))
+		m.StatusBarMessage = fmt.Sprintf("Unknown theme '%s'. Valid themes: auto, dark, dark-classic, light, alabaster", strings.TrimSpace(mode))
 		return m, nil
 	}
 

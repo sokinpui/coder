@@ -8,10 +8,10 @@ import (
 	"github.com/sokinpui/coder/internal/types"
 )
 
-var availableThemes = []string{config.ThemeAuto, config.ThemeDark, config.ThemeDarkClassic, config.ThemeLight}
+var availableThemes = []string{config.ThemeAuto, config.ThemeDark, config.ThemeDarkClassic, config.ThemeLight, config.ThemeAlabaster}
 
 func init() {
-	registerCommand("theme", themeCmd, "switch color theme (auto, dark, light)", themeArgumentCompleter)
+	registerCommand("theme", themeCmd, "switch color theme (auto, dark, dark-classic, light, alabaster)", themeArgumentCompleter)
 }
 
 func themeArgumentCompleter(s SessionController, prefix string) []string {
@@ -33,7 +33,7 @@ func themeCmd(args string, s SessionController) (CommandOutput, bool) {
 	}
 
 	switch trimmed {
-	case config.ThemeAuto, config.ThemeDark, config.ThemeDarkClassic, config.ThemeLight:
+	case config.ThemeAuto, config.ThemeDark, config.ThemeDarkClassic, config.ThemeLight, config.ThemeAlabaster:
 		if cfg != nil {
 			cfg.Theme = trimmed
 		}
